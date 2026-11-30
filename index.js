@@ -326,6 +326,11 @@ function startLibrarySync(configuredHeaders, priorityId) {
       console.log('[LIBRARY SYNC]', 'stopped:', String(error && error.message || error).slice(0, 120));
     }).then(function () {
       librarySync.running = false;
+      // A show can be opened while the background pass is finishing. If its
+      // priority id arrived after the last worker round, immediately start a
+      // fresh pass for that id instead of leaving it queued until another
+      // plugin invocation. This remains fire-and-forget for stream resolution.
+      if (librarySync.priority.length) startLibrarySync(configuredHeaders, null);
     });
   } catch (e) {
     librarySync.running = false;
@@ -2038,7 +2043,18 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
     var oldType = rawType === 'tv' ? 'series' : rawType;
     var rawId = String(args.tmdbId || args.id || '').replace(/^imdb:/i, '');
     var libraryMatch = oldType === 'series' ? rawId.match(/^cbx_(\d+)/i) : null;
-    startLibrarySync(requestHeadersByDeadline[deadline], libraryMatch ? libraryMatch[1] : null);
+    // Fetch the opened CinemaBox show's season list immediately, independently
+    // of provider resolution. getDetails shares its in-flight cache with any
+    // later metadata lookup and reports the season ids when the response arrives.
+    // Do not await this promise: source providers must start without waiting.
+    if (libraryMatch) {
+      getDetails(libraryMatch[1], null, deadline).catch(function (error) {
+        console.log('[OPENED SHOW SEASON SYNC]', 'failed:', String(error && error.message || error).slice(0, 120));
+      });
+    }
+    // General catalog-wide discovery remains background-only; the opened show
+    // is handled by the direct request above rather than waiting in this queue.
+    startLibrarySync(requestHeadersByDeadline[deadline], null);
     // Error-level marker makes plugin invocation distinguishable from player-only logs.
     console.error('[CINEMABOX RUNTIME]', JSON.stringify({
       stage: 'start',
@@ -2048,8 +2064,8 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
       episode: args.episode == null ? null : Number(args.episode)
     }));
 
-    // لا تنفذ أي طلب metadata لمسلسل قبل تحديد حلقة صالحة.
-    // Nuvio قد يرسل -1:-1 عند فتح صفحة المسلسل دون اختيار حلقة.
+    // لا تبدأ جلب مصادر المشاهدة قبل تحديد حلقة صالحة.
+    // مزامنة مواسم cbx_ أعلاه مستقلة وتعمل بالخلفية دون انتظارها.
     if (oldType === 'series') {
       var requestedSeason = Number(args.season);
       var requestedEpisode = Number(args.episode);
