@@ -448,7 +448,8 @@ const DETAILS_CACHE_TTL_MS = 300000;
 const PLAYER_CACHE_TTL_MS = 30000;
 const SEARCH_CACHE_TTL_MS = 600000;
 const METADATA_CACHE_TTL_MS = 600000;
-const PROVIDER_BUDGET_MS = 45000;
+// No shared wall-clock deadline: each network stage may complete independently.
+const PROVIDER_DEADLINE = Infinity;
 const SEARCH_MAX_PAGES = 3;
 
 function ensureBudget(deadline, stage) {
@@ -605,10 +606,8 @@ function request(url, deadline) {
     'Accept-Language': 'en-US,en;q=0.9'
   }, requestHeadersByDeadline[deadline] || {});
 
-  // Nuvio's embedded timer implementation can retain cleared timeout handles
-  // and keep a completed scraper invocation alive until the 45s deadline.
-  // Enforce the shared budget at request/stage boundaries without scheduling
-  // a per-request timer; this mirrors the timer-free embedded provider engine.
+  // Do not attach a shared timeout or timer to HTTP requests. A slow upstream
+  // stage must not consume a global budget and prevent later stages from running.
   return fetch(url, { headers: headers }).then(function (response) {
     return response.text().then(function (body) {
       ensureBudget(deadline, 'HTTP response body');
@@ -1978,7 +1977,7 @@ var cinemaBoxProviderEngine = createProviderEngine({
     enabled: ENABLE_INTERNET_ARCHIVE_PROVIDER
   })],
   maxConcurrency: 2,
-  providerTimeoutMs: PROVIDER_BUDGET_MS,
+  providerTimeoutMs: PROVIDER_DEADLINE,
   failureThreshold: 3,
   cooldownMs: 10000
 });
@@ -2032,7 +2031,7 @@ function getTmdbMetadata(tmdbId, mediaType, deadline) {
 }
 function getStreamsForNuvio(input, mediaType, season, episode) {
   var requestStart = Date.now();
-  var deadline = requestStart + PROVIDER_BUDGET_MS;
+  var deadline = requestStart + PROVIDER_DEADLINE;
   return Promise.resolve().then(function () {
     var args = input && typeof input === 'object'
       ? input
