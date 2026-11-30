@@ -297,6 +297,56 @@ function reportLibrarySeasons(showId, details) {
 // next page of CinemaBox's series list. Only cinema.albox.co answers are used
 // (the public host hides seasons). Runs in the background and never delays or
 // affects stream resolution.
+// Library id mapping. CinemaBox Library publishes its titles under universal
+// ids (IMDb tt..., TMDB) so subtitle addons and other sources work on them.
+// Nuvio then hands this plugin that universal id (or the TMDB number it maps
+// to). The library knows which CinemaBox title the id belongs to (verified
+// links only), so the plugin plays that exact title instead of searching by
+// name. One storage read, 1.5 s at most; any miss or error falls back to the
+// normal title search.
+const LIBRARY_XREF_URL = 'https://cinemabox-library.pages.dev/_cbx/xref/';
+const LIBRARY_XREF_TIMEOUT_MS = 1500;
+var libraryXrefCache = Object.create(null);
+
+function libraryXrefPath(id, type) {
+  var value = String(id || '').trim();
+  var tt = /^(tt\d{5,})$/i.exec(value);
+  if (tt) return 'imdb/' + tt[1].toLowerCase() + '.json?type=' + (type === 'series' ? 'series' : 'movie');
+  var tmdb = /^(?:tmdb:)?(\d+)$/i.exec(value);
+  if (tmdb && Number(tmdb[1]) > 0) return 'tmdb/' + (type === 'series' ? 'tv' : 'movie') + '/' + Number(tmdb[1]) + '.json';
+  return null;
+}
+
+function resolveLibraryId(ids, type, deadline) {
+  var paths = ids.map(function (id) { return libraryXrefPath(id, type); }).filter(Boolean);
+  if (!paths.length || typeof fetch !== 'function') return Promise.resolve(null);
+  var wait = Math.min(LIBRARY_XREF_TIMEOUT_MS, Math.max(0, (deadline || Infinity) - Date.now() - 2000));
+  if (!(wait > 0)) return Promise.resolve(null);
+  function lookup(path) {
+    if (path in libraryXrefCache) return Promise.resolve(libraryXrefCache[path]);
+    return new Promise(function (resolve) { resolve(fetch(LIBRARY_XREF_URL + path)); }).then(function (res) {
+      if (res && res.status === 404) { libraryXrefCache[path] = null; return null; }
+      if (!res || !res.ok) return null;
+      return res.json().then(function (body) {
+        var id = body && /^cbx_\d+$/.test(String(body.id || '')) && body.type === type ? body.id : null;
+        libraryXrefCache[path] = id;
+        return id;
+      });
+    }).catch(function () { return null; });
+  }
+  var timer = null;
+  var timeout = new Promise(function (resolve) {
+    if (typeof setTimeout === 'function') timer = setTimeout(function () { resolve(null); }, wait);
+  });
+  var found = paths.reduce(function (prev, path) {
+    return prev.then(function (hit) { return hit || lookup(path); });
+  }, Promise.resolve(null));
+  return Promise.race([found, timeout]).catch(function () { return null; }).then(function (hit) {
+    if (timer !== null && typeof clearTimeout === 'function') clearTimeout(timer);
+    return hit;
+  });
+}
+
 const LIBRARY_SYNC_URL = 'https://cinemabox-library.pages.dev/_cbx/sync/next.json';
 const LIBRARY_SYNC_BUDGET_MS = 35000;
 const LIBRARY_SYNC_MIN_GAP_MS = 20000;
@@ -2132,6 +2182,23 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
         year: args.year || args.releaseDate || args.release_date || ''
       };
     }
+    if (!/^cbx_\d+$/i.test(rawId)) {
+      // Titles of CinemaBox Library arrive with their universal id: play the
+      // exact CinemaBox title when the library knows it.
+      var candidates = [args.imdbId, args.imdb_id, rawId].filter(function (v, i, all) { return v && all.indexOf(v) === i; });
+      return resolveLibraryId(candidates, oldType, deadline).then(function (libraryId) {
+        if (libraryId) {
+          console.log('[LIBRARY XREF]', rawId, '->', libraryId);
+          rawId = libraryId;
+          if (oldType === 'series') startLibrarySync(requestHeadersByDeadline[deadline], libraryId.slice(4));
+          return run(null, null);
+        }
+        return resolveExternal();
+      });
+    }
+    return resolveExternal();
+
+    function resolveExternal() {
     if (/^tt\d+$/i.test(rawId)) {
       if (suppliedMeta) return run(rawId, suppliedMeta);
       return getExternalMeta(oldType, rawId, deadline).then(function (meta) {
@@ -2159,6 +2226,7 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
       diagnostic('tmdb_metadata', code, rawType, rawId, error);
       return [];
     });
+    }
   }).catch(function (error) {
     diagnostic('entry', 'UNEXPECTED_ERROR', 'unknown', 'unknown', error);
     return [];
