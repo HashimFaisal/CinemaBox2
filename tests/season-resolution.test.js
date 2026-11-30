@@ -302,3 +302,50 @@ test('public Nuvio entry point skips series metadata when no valid episode is se
   // Only the background library sync may run (it never requests metadata).
   assert.deepEqual(requests.filter(url => !String(url).startsWith('https://cinemabox-library.pages.dev/_cbx/sync/')), []);
 });
+
+
+test('opened cbx series starts an immediate season fetch without waiting for it', async () => {
+  const requests = [];
+  let resolveDetails;
+  let detailsStarted = false;
+  const detailsPending = new Promise(resolve => { resolveDetails = resolve; });
+  const api = loadInternals(url => {
+    requests.push(url);
+    if (url.includes('/shows/shows/dynamic/12345')) {
+      detailsStarted = true;
+      return detailsPending;
+    }
+    if (url.includes('/_cbx/sync/next.json')) {
+      return Promise.resolve(response({ wanted: [], page: null }));
+    }
+    if (url.includes('/_cbx/report/12345/')) {
+      return Promise.resolve(response({ ok: true }));
+    }
+    throw new Error('Unexpected URL: ' + url);
+  });
+
+  const streams = await api.getStreamsForNuvio({
+    tmdbId: 'cbx_12345',
+    mediaType: 'series',
+    season: -1,
+    episode: -1
+  });
+
+  assert.deepEqual(Array.from(streams), []);
+  assert.equal(detailsStarted, true, 'opened show season request should start immediately');
+  assert.ok(requests.some(url => url.includes('/shows/shows/dynamic/12345')));
+  assert.ok(!requests.some(url => url.includes('/_cbx/report/12345/')),
+    'report waits for the direct details response, not the stream call');
+
+  resolveDetails(response({
+    sections: [{
+      data: [
+        { id: 7001, card_type: 'seasonposter' },
+        { id: 7002, card_type: 'seasonposter' }
+      ]
+    }]
+  }));
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  assert.ok(requests.some(url => url.includes('/_cbx/report/12345/7001,7002.json')),
+    'season ids are reported after the direct request completes');
+});
