@@ -8,10 +8,9 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
 
-function loadInternals(fetchImpl, logger, timers, DateImpl) {
+function loadInternals(fetchImpl, logger, timers) {
   const sandbox = {
     URL,
-    Date: DateImpl || Date,
     AbortController,
     setTimeout: timers && typeof timers.setTimeout === 'function' ? timers.setTimeout : setTimeout,
     clearTimeout: timers && typeof timers.clearTimeout === 'function' ? timers.clearTimeout : clearTimeout,
@@ -1491,15 +1490,4 @@ test('episode streams fall back to videos already listed in the season player', 
   const streams = await api.getStreamsForNuvio({ id: 'cbx_900', mediaType: 'tv', season: 1, episode: 1 });
   assert.equal(streams.length, 1);
   assert.equal(streams[0].url, 'https://cdn.example/fb-e1.mp4');
-});
-
-
-test('CinemaBox source resolution has no shared 45-second deadline', () => {
-  let clock = 100000;
-  class AdvancingDate extends Date {
-    static now() { return clock; }
-  }
-  const api = loadInternals(() => Promise.reject(new Error('not used')), null, null, AdvancingDate);
-  clock += 10 * 60 * 1000;
-  assert.doesNotThrow(() => api.ensureBudget(Infinity, 'later request stage'));
 });

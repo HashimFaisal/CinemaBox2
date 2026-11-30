@@ -326,11 +326,6 @@ function startLibrarySync(configuredHeaders, priorityId) {
       console.log('[LIBRARY SYNC]', 'stopped:', String(error && error.message || error).slice(0, 120));
     }).then(function () {
       librarySync.running = false;
-      // A show can be opened while the background pass is finishing. If its
-      // priority id arrived after the last worker round, immediately start a
-      // fresh pass for that id instead of leaving it queued until another
-      // plugin invocation. This remains fire-and-forget for stream resolution.
-      if (librarySync.priority.length) startLibrarySync(configuredHeaders, null);
     });
   } catch (e) {
     librarySync.running = false;
@@ -448,8 +443,7 @@ const DETAILS_CACHE_TTL_MS = 300000;
 const PLAYER_CACHE_TTL_MS = 30000;
 const SEARCH_CACHE_TTL_MS = 600000;
 const METADATA_CACHE_TTL_MS = 600000;
-// No shared wall-clock deadline: each network stage may complete independently.
-const PROVIDER_DEADLINE = Infinity;
+const PROVIDER_BUDGET_MS = 45000;
 const SEARCH_MAX_PAGES = 3;
 
 function ensureBudget(deadline, stage) {
@@ -606,8 +600,10 @@ function request(url, deadline) {
     'Accept-Language': 'en-US,en;q=0.9'
   }, requestHeadersByDeadline[deadline] || {});
 
-  // Do not attach a shared timeout or timer to HTTP requests. A slow upstream
-  // stage must not consume a global budget and prevent later stages from running.
+  // Nuvio's embedded timer implementation can retain cleared timeout handles
+  // and keep a completed scraper invocation alive until the 45s deadline.
+  // Enforce the shared budget at request/stage boundaries without scheduling
+  // a per-request timer; this mirrors the timer-free embedded provider engine.
   return fetch(url, { headers: headers }).then(function (response) {
     return response.text().then(function (body) {
       ensureBudget(deadline, 'HTTP response body');
@@ -1977,7 +1973,7 @@ var cinemaBoxProviderEngine = createProviderEngine({
     enabled: ENABLE_INTERNET_ARCHIVE_PROVIDER
   })],
   maxConcurrency: 2,
-  providerTimeoutMs: PROVIDER_DEADLINE,
+  providerTimeoutMs: PROVIDER_BUDGET_MS,
   failureThreshold: 3,
   cooldownMs: 10000
 });
@@ -2031,7 +2027,7 @@ function getTmdbMetadata(tmdbId, mediaType, deadline) {
 }
 function getStreamsForNuvio(input, mediaType, season, episode) {
   var requestStart = Date.now();
-  var deadline = requestStart + PROVIDER_DEADLINE;
+  var deadline = requestStart + PROVIDER_BUDGET_MS;
   return Promise.resolve().then(function () {
     var args = input && typeof input === 'object'
       ? input
@@ -2042,18 +2038,7 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
     var oldType = rawType === 'tv' ? 'series' : rawType;
     var rawId = String(args.tmdbId || args.id || '').replace(/^imdb:/i, '');
     var libraryMatch = oldType === 'series' ? rawId.match(/^cbx_(\d+)/i) : null;
-    // Fetch the opened CinemaBox show's season list immediately, independently
-    // of provider resolution. getDetails shares its in-flight cache with any
-    // later metadata lookup and reports the season ids when the response arrives.
-    // Do not await this promise: source providers must start without waiting.
-    if (libraryMatch) {
-      getDetails(libraryMatch[1], null, deadline).catch(function (error) {
-        console.log('[OPENED SHOW SEASON SYNC]', 'failed:', String(error && error.message || error).slice(0, 120));
-      });
-    }
-    // General catalog-wide discovery remains background-only; the opened show
-    // is handled by the direct request above rather than waiting in this queue.
-    startLibrarySync(requestHeadersByDeadline[deadline], null);
+    startLibrarySync(requestHeadersByDeadline[deadline], libraryMatch ? libraryMatch[1] : null);
     // Error-level marker makes plugin invocation distinguishable from player-only logs.
     console.error('[CINEMABOX RUNTIME]', JSON.stringify({
       stage: 'start',
@@ -2063,8 +2048,8 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
       episode: args.episode == null ? null : Number(args.episode)
     }));
 
-    // لا تبدأ جلب مصادر المشاهدة قبل تحديد حلقة صالحة.
-    // مزامنة مواسم cbx_ أعلاه مستقلة وتعمل بالخلفية دون انتظارها.
+    // لا تنفذ أي طلب metadata لمسلسل قبل تحديد حلقة صالحة.
+    // Nuvio قد يرسل -1:-1 عند فتح صفحة المسلسل دون اختيار حلقة.
     if (oldType === 'series') {
       var requestedSeason = Number(args.season);
       var requestedEpisode = Number(args.episode);
