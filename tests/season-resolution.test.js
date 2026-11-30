@@ -299,5 +299,6 @@ test('public Nuvio entry point skips series metadata when no valid episode is se
   });
 
   assert.deepEqual(Array.from(streams), []);
-  assert.equal(requests.length, 0);
+  // Only the background library sync may run (it never requests metadata).
+  assert.deepEqual(requests.filter(url => !String(url).startsWith('https://cinemabox-library.pages.dev/_cbx/sync/')), []);
 });
