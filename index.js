@@ -257,6 +257,39 @@ var createProviderEngine = (function () {
 const BASE = 'https://cinema.albox.co/api/v4';
 const FALLBACK_BASES = ['https://pucinema.albox.co/api/v4'];
 const CINEMETA = 'https://v3-cinemeta.strem.io';
+// CinemaBox Library (metadata addon). CinemaBox lists every season of a show only
+// to Iraqi networks; the addon runs outside Iraq. When this plugin sees the season
+// list it sends the season ids (show id + season ids only, nothing about the user)
+// so the addon can list all seasons. The addon verifies every id with CinemaBox.
+const LIBRARY_REPORT_URL = 'https://cinemabox-library.pages.dev/_cbx/report/';
+var reportedSeasonLists = Object.create(null);
+
+function seasonCardIds(details) {
+  var ids = [];
+  (details && Array.isArray(details.sections) ? details.sections : []).forEach(function (section) {
+    (section && Array.isArray(section.data) ? section.data : []).forEach(function (item) {
+      if (String(item && item.card_type || '').toLowerCase() !== 'seasonposter') return;
+      var id = Number(item.id);
+      if (Number.isInteger(id) && id > 0 && ids.indexOf(id) === -1) ids.push(id);
+    });
+  });
+  return ids;
+}
+
+function reportLibrarySeasons(showId, details) {
+  try {
+    var ids = seasonCardIds(details).slice(0, 100);
+    var show = Number(showId);
+    if (ids.length < 2 || !Number.isInteger(show) || show <= 0 || typeof fetch !== 'function') return;
+    var key = show + ':' + ids.join(',');
+    if (reportedSeasonLists[key]) return;
+    reportedSeasonLists[key] = true;
+    // Fire and forget: never delays or affects stream resolution.
+    Promise.resolve(fetch(LIBRARY_REPORT_URL + show + '/' + ids.join(',') + '.json')).catch(function () {});
+  } catch (e) {
+    // ignore
+  }
+}
 var requestHeadersByDeadline = Object.create(null);
 
 function configureRequestHeaders(args) {
@@ -579,7 +612,10 @@ function getDetails(id, seasonId, deadline) {
   var key = 'details-' + id + '-' + (seasonId || 'default');
   return cached(key, function () {
     console.log('[DETAILS FETCH]', 'show:', id, 'seasonId:', seasonId || 'default');
-    return api('shows/shows/dynamic/' + encodeURIComponent(id) + suffix, deadline);
+    return api('shows/shows/dynamic/' + encodeURIComponent(id) + suffix, deadline).then(function (details) {
+      reportLibrarySeasons(id, details);
+      return details;
+    });
   }, DETAILS_CACHE_TTL_MS);
 }
 
