@@ -326,6 +326,11 @@ function startLibrarySync(configuredHeaders, priorityId) {
       console.log('[LIBRARY SYNC]', 'stopped:', String(error && error.message || error).slice(0, 120));
     }).then(function () {
       librarySync.running = false;
+      // A show can be opened while the background pass is finishing. If its
+      // priority id arrived after the last worker round, immediately start a
+      // fresh pass for that id instead of leaving it queued until another
+      // plugin invocation. This remains fire-and-forget for stream resolution.
+      if (librarySync.priority.length) startLibrarySync(configuredHeaders, null);
     });
   } catch (e) {
     librarySync.running = false;
