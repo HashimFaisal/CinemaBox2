@@ -587,8 +587,10 @@ test('primary title network failure falls back to original title', async () => {
 
 test('permanent HTTP search errors are not retried', async () => {
   let calls = 0;
-  const api = loadInternals(() => {
+  const urls = [];
+  const api = loadInternals(url => {
     calls++;
+    urls.push(String(url));
     return Promise.resolve({
       ok: false,
       status: 404,
@@ -597,7 +599,10 @@ test('permanent HTTP search errors are not retried', async () => {
   });
 
   await assert.rejects(api.searchCinemaBox('Missing', 'movie'));
-  assert.equal(calls, 1, 'a permanent 404 should not be retried');
+  // A host-level "not found" page may be tried once on the fallback host,
+  // but the same URL must never be retried.
+  assert.equal(new Set(urls).size, urls.length, 'a permanent 404 should not be retried');
+  assert.ok(calls <= 2);
 });
 
 
@@ -932,8 +937,10 @@ test('player lookup retries one transient network failure and then succeeds', as
 
 test('player lookup does not retry permanent HTTP client errors', async () => {
   let calls = 0;
-  const api = loadInternals(() => {
+  const urls = [];
+  const api = loadInternals(url => {
     calls++;
+    urls.push(String(url));
     return Promise.resolve({
       ok: false,
       status: 404,
@@ -942,7 +949,8 @@ test('player lookup does not retry permanent HTTP client errors', async () => {
   });
 
   await assert.rejects(api.getPlayer('missing-player', Date.now() + 5000), /HTTP 404/);
-  assert.equal(calls, 1);
+  assert.equal(new Set(urls).size, urls.length);
+  assert.ok(calls <= 2);
 });
 
 test('player lookup retries a transient upstream 503 exactly once', async () => {
@@ -1366,42 +1374,120 @@ test('official CinemaBox manifest is the single maintained add-on identity', () 
 });
 
 
-test('public Nuvio entry point resolves CinemaBox Library cbx IDs from supplied metadata', async () => {
-  const api = loadInternals(url => {
+function libraryUpstream(routes) {
+  const calls = [];
+  const fetchImpl = url => {
     const value = String(url);
-    if (value.includes('/search?')) {
-      return Promise.resolve({
-        ok: true,
-        text: () => Promise.resolve(JSON.stringify({
-          results: [{ id: 'library-match-777', title: 'The Matrix', type: 'MOVIE', year: '1999' }]
-        }))
-      });
-    }
-    if (value.includes('/shows/shows/dynamic/library-match-777')) {
-      return Promise.resolve({
-        ok: true,
-        text: () => Promise.resolve(JSON.stringify({
-          post_info: { episode_id: 777001 }
-        }))
-      });
-    }
-    if (value.includes('/shows/episodes/player/777001')) {
-      return Promise.resolve({
-        ok: true,
-        text: () => Promise.resolve(JSON.stringify({
-          videos: [{ url: 'https://cdn.example/library-matrix.mp4', quality: '1080p' }]
-        }))
-      });
-    }
-    throw new Error('Unexpected URL: ' + value);
-  });
+    calls.push(value);
+    const key = Object.keys(routes).find(k => value.includes(k));
+    if (!key) return Promise.resolve({ ok: false, status: 404, text: () => Promise.resolve('Not Found') });
+    return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify(routes[key])) });
+  };
+  return { calls, fetchImpl };
+}
 
-  const streams = await api.getStreamsForNuvio({
-    id: 'cbx_777',
-    mediaType: 'movie',
-    meta: { id: 'cbx_777', type: 'movie', name: 'The Matrix', releaseInfo: '1999' }
+test('CinemaBox Library cbx movie id opens the show directly (no meta, no search)', async () => {
+  const up = libraryUpstream({
+    '/shows/shows/dynamic/777': { post_info: { id: 777, type: 'MOVIE', title: 'The Matrix', episode_id: 777001 } },
+    '/shows/episodes/player/777001': { videos: [{ url: 'https://cdn.example/library-matrix.mp4', quality: '1080p' }] }
   });
+  const api = loadInternals(up.fetchImpl);
+  const streams = await api.getStreamsForNuvio({ id: 'cbx_777', mediaType: 'movie' });
   assert.equal(streams.length, 1);
   assert.equal(streams[0].url, 'https://cdn.example/library-matrix.mp4');
   assert.equal(streams[0].quality, '1080p');
+  assert.match(streams[0].name + ' ' + streams[0].title, /The Matrix/);
+  assert.ok(!up.calls.some(u => u.includes('/search?')), 'must not search by title');
+  assert.ok(!up.calls.some(u => u.includes('cinemeta') || u.includes('themoviedb')), 'must not fetch external metadata');
+});
+
+test('CinemaBox Library cbx movie id ignores supplied meta and still opens the exact show', async () => {
+  const up = libraryUpstream({
+    '/shows/shows/dynamic/777': { post_info: { id: 777, type: 'MOVIE', title: 'The Matrix', episode_id: 777001 } },
+    '/shows/episodes/player/777001': { videos: [{ url: 'https://cdn.example/library-matrix.mp4', quality: '1080p' }] }
+  });
+  const api = loadInternals(up.fetchImpl);
+  const streams = await api.getStreamsForNuvio({
+    id: 'cbx_777', mediaType: 'movie', meta: { id: 'cbx_777', type: 'movie', name: 'The Matrix', releaseInfo: '1999' }
+  });
+  assert.equal(streams.length, 1);
+  assert.ok(!up.calls.some(u => u.includes('/search?')));
+});
+
+test('CinemaBox Library cbx series episode resolves through the current season player', async () => {
+  const up = libraryUpstream({
+    '/shows/shows/dynamic/43292': { post_info: { id: 43292, type: 'SERIES', title: 'River of No Return', season_number: 1, current_season_id: 25465 }, sections: [] },
+    '/shows/seasons/player/25465': { episodes: [
+      { id: 1089517, episode_number: 1, title: 'episode 1' },
+      { id: 1089518, episode_number: 2, title: 'episode 2' }
+    ] },
+    '/shows/episodes/player/1089518': { videos: [{ url: 'https://cdn.example/rnr-e2.mp4', quality: '720p' }] }
+  });
+  const api = loadInternals(up.fetchImpl);
+  const streams = await api.getStreamsForNuvio({ id: 'cbx_43292', mediaType: 'tv', season: 1, episode: 2 });
+  assert.equal(streams.length, 1);
+  assert.equal(streams[0].url, 'https://cdn.example/rnr-e2.mp4');
+  assert.match(streams[0].name + ' ' + streams[0].title, /River of No Return S01E02/);
+  assert.ok(!up.calls.some(u => u.includes('/search?')));
+});
+
+test('CinemaBox Library specials (season 0) map to episode_number 0 entries in order', async () => {
+  const up = libraryUpstream({
+    '/shows/shows/dynamic/21105': { post_info: { id: 21105, type: 'SERIES', title: 'One Piece', season_number: 1, current_season_id: 10364 }, sections: [] },
+    '/shows/seasons/player/10364': { episodes: [
+      { id: 500, episode_number: 0, title: 'episode of East Blue.mp4' },
+      { id: 501, episode_number: 1, title: 'episode 1' },
+      { id: 502, episode_number: 0, title: 'Second special' }
+    ] },
+    '/shows/episodes/player/502': { videos: [{ url: 'https://cdn.example/op-special-2.mp4', quality: '1080p' }] }
+  });
+  const api = loadInternals(up.fetchImpl);
+  const streams = await api.getStreamsForNuvio({ id: 'cbx_21105', mediaType: 'tv', season: 0, episode: 2 });
+  assert.equal(streams.length, 1);
+  assert.equal(streams[0].url, 'https://cdn.example/op-special-2.mp4');
+});
+
+test('CinemaBox Library cbx id with the wrong type returns no streams', async () => {
+  const up = libraryUpstream({
+    '/shows/shows/dynamic/43292': { post_info: { id: 43292, type: 'SERIES', title: 'River of No Return', episode_id: 1 } },
+    '/shows/episodes/player/1': { videos: [{ url: 'https://cdn.example/wrong.mp4', quality: '720p' }] }
+  });
+  const api = loadInternals(up.fetchImpl);
+  const streams = await api.getStreamsForNuvio({ id: 'cbx_43292', mediaType: 'movie' });
+  assert.deepEqual(Array.from(streams), []);
+});
+
+test('host-level "Not Found" page on cinema.albox.co falls back to pucinema; JSON 404 does not', async () => {
+  const urls = [];
+  const api = loadInternals(url => {
+    const value = String(url);
+    urls.push(value);
+    if (value.startsWith('https://cinema.albox.co/')) {
+      return Promise.resolve({ ok: false, status: 404, text: () => Promise.resolve('Not Found\n') });
+    }
+    return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ videos: [] })) });
+  });
+  await api.getPlayer('42', Date.now() + 5000);
+  assert.deepEqual(urls.map(u => u.split('/')[2]), ['cinema.albox.co', 'pucinema.albox.co']);
+
+  urls.length = 0;
+  const api2 = loadInternals(url => {
+    urls.push(String(url));
+    return Promise.resolve({ ok: false, status: 404, text: () => Promise.resolve('{"message":"episode not found"}') });
+  });
+  await assert.rejects(api2.getPlayer('43', Date.now() + 5000), /HTTP 404/);
+  assert.equal(urls.length, 1);
+});
+
+test('episode streams fall back to videos already listed in the season player', async () => {
+  const up = libraryUpstream({
+    '/shows/shows/dynamic/900': { post_info: { id: 900, type: 'SERIES', title: 'Fallback Show', season_number: 1, current_season_id: 9001 }, sections: [] },
+    '/shows/seasons/player/9001': { episodes: [
+      { id: 90011, episode_number: 1, title: 'episode 1', videos: [{ url: 'https://cdn.example/fb-e1.mp4', quality: '720p' }] }
+    ] }
+  });
+  const api = loadInternals(up.fetchImpl);
+  const streams = await api.getStreamsForNuvio({ id: 'cbx_900', mediaType: 'tv', season: 1, episode: 1 });
+  assert.equal(streams.length, 1);
+  assert.equal(streams[0].url, 'https://cdn.example/fb-e1.mp4');
 });
