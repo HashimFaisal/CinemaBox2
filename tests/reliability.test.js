@@ -148,7 +148,7 @@ test('Internet Archive adapter returns a valid public-domain video and explains 
     meta: { name: 'Valid Film', year: '1931' }
   });
   assert.equal(streams.length, 1, JSON.stringify({ logs, streams }));
-  assert.equal(streams[0].quality, '1080p');
+  assert.equal(streams[0].quality, undefined);
   assert.equal(streams[0].url, 'https://archive.org/download/valid-film/valid-film-1080p.mp4');
   const complete = logs.find(line => line.includes('[INTERNET ARCHIVE DIAGNOSTIC]') && line.includes('"stage":"complete"'));
   assert.ok(complete);
@@ -479,7 +479,7 @@ test('Arabic title normalization ignores diacritics and tatweel', () => {
 });
 
 
-test('stream objects expose quality as a separate Nuvio field and reject invalid URLs', () => {
+test('stream objects hide resolution labels and reject invalid URLs', () => {
   const api = loadInternals(() => {});
   assert.equal(api.buildStream({ url: '', quality: '1080p' }, 'Invalid stream'), null);
   assert.equal(api.buildStream({ url: 'https:///missing-host.mp4', quality: '1080p' }, 'Invalid stream'), null);
@@ -488,9 +488,9 @@ test('stream objects expose quality as a separate Nuvio field and reject invalid
     quality: '1080p'
   }, 'The Flash S02E05');
 
-  assert.equal(stream.quality, '1080p');
-  assert.match(stream.name, /1080p/);
-  assert.match(stream.title, /1080p/);
+  assert.equal(stream.quality, undefined);
+  assert.equal(stream.name, 'CinemaBox (The Flash S02E05)');
+  assert.equal(stream.title, stream.name);
   assert.equal(stream.url, 'https://cdn.example/1080p.mp4');
 });
 
@@ -580,7 +580,7 @@ test('primary title network failure falls back to original title', async () => {
   });
 
   assert.equal(result.streams.length, 1);
-  assert.equal(result.streams[0].quality, '1080p');
+  assert.equal(result.streams[0].quality, undefined);
   assert.ok(requests.some(url => url.includes('term=Primary')));
   assert.ok(requests.some(url => url.includes('term=Original')));
 });
@@ -882,7 +882,7 @@ test('three distinct provider qualities remain three independent Nuvio streams',
   ];
   const streams = api.uniqueStreamVideos(videos).map(video => api.buildStream(video, 'Test Movie'));
   assert.equal(streams.length, 3);
-  assert.deepEqual(Array.from(streams, stream => stream.quality), ['1080p', '720p', '480p']);
+  assert.deepEqual(Array.from(streams, stream => stream.quality), [undefined, undefined, undefined]);
   assert.deepEqual(Array.from(streams, stream => stream.url), videos.map(video => video.url));
 });
 
@@ -939,8 +939,8 @@ test('a video without a quality label takes the height written in its URL', () =
   assert.equal(api.videoQuality({ url: 'https://cdn.example.com/1080/master.m3u8', quality: '720p' }), '720p', 'the label wins');
   assert.equal(api.videoQuality({ url: 'https://cdn.example.com/master.m3u8' }), 'Video');
   const stream = api.buildStream({ url: 'https://cdn.example.com/x/720/master.m3u8' }, 'Film');
-  assert.equal(stream.quality, '720p');
-  assert.equal(stream.name, 'CinemaBox (Film) 720p');
+  assert.equal(stream.quality, undefined);
+  assert.equal(stream.name, 'CinemaBox (Film)');
 });
 
 
