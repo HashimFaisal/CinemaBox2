@@ -1,7 +1,7 @@
 {
   "id": "cinemabox",
   "name": "CinemaBox",
-  "version": "2.5.1",
+  "version": "2.6.0",
   "description": "Cinema Box direct movie and TV episode streams with Turbo Speed.",
   "author": "Community",
   "logo": "https://cinema.albox.co/favicon.ico",
@@ -14,7 +14,7 @@
       "id": "cinemabox",
       "name": "CinemaBox",
       "description": "Cinema Box movie and series sources",
-      "version": "2.5.1",
+      "version": "2.6.0",
       "filename": "index.js",
       "supportedTypes": [
         "movie",
