@@ -1377,13 +1377,11 @@ function resolveImdbId(id, mediaType, deadline) {
 }
 function buildStream(video, displayTitle) {
   if (!video || !validateStreamUrl(video.url)) return null;
-  var quality = videoQuality(video);
-  var streamLabel = 'CinemaBox (' + displayTitle + ') ' + quality;
+  var streamLabel = 'CinemaBox (' + displayTitle + ')';
   var output = {
     name: streamLabel,
     title: streamLabel,
-    url: video.url,
-    quality: quality
+    url: video.url
   };
   return output;
 }
