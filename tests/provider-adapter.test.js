@@ -44,7 +44,7 @@ test('CinemaBox provider adapter preserves Nuvio stream contract', async () => {
     assert.equal(streams.length, 2);
     assert.deepEqual(streams.map(stream => stream.quality), ['Video', 'Video']);
     streams.forEach(stream => {
-      assert.deepEqual(Object.keys(stream).sort(), ['name', 'title', 'url']);
+      assert.deepEqual(Object.keys(stream).sort(), ['name', 'quality', 'title', 'url']);
       assert.equal(stream.name, 'CinemaBox (Adapter Integration Movie)');
       assert.equal(stream.title, stream.name);
       assert.match(stream.url, /^https:\/\//);
