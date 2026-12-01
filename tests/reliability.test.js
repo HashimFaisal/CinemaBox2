@@ -148,7 +148,7 @@ test('Internet Archive adapter returns a valid public-domain video and explains 
     meta: { name: 'Valid Film', year: '1931' }
   });
   assert.equal(streams.length, 1, JSON.stringify({ logs, streams }));
-  assert.equal(streams[0].quality, undefined);
+  assert.equal(streams[0].quality, '1080p');
   assert.equal(streams[0].url, 'https://archive.org/download/valid-film/valid-film-1080p.mp4');
   const complete = logs.find(line => line.includes('[INTERNET ARCHIVE DIAGNOSTIC]') && line.includes('"stage":"complete"'));
   assert.ok(complete);
@@ -580,7 +580,7 @@ test('primary title network failure falls back to original title', async () => {
   });
 
   assert.equal(result.streams.length, 1);
-  assert.equal(result.streams[0].quality, undefined);
+  assert.equal(result.streams[0].quality, 'Video');
   assert.ok(requests.some(url => url.includes('term=Primary')));
   assert.ok(requests.some(url => url.includes('term=Original')));
 });
@@ -882,7 +882,7 @@ test('three distinct provider qualities remain three independent Nuvio streams',
   ];
   const streams = api.uniqueStreamVideos(videos).map(video => api.buildStream(video, 'Test Movie'));
   assert.equal(streams.length, 3);
-  assert.deepEqual(Array.from(streams, stream => stream.quality), [undefined, undefined, undefined]);
+  assert.deepEqual(Array.from(streams, stream => stream.quality), ['Video', 'Video', 'Video']);
   assert.deepEqual(Array.from(streams, stream => stream.url), videos.map(video => video.url));
 });
 
@@ -1426,7 +1426,7 @@ test('CinemaBox Library cbx movie id opens the show directly (no meta, no search
   const streams = await api.getStreamsForNuvio({ id: 'cbx_777', mediaType: 'movie' });
   assert.equal(streams.length, 1);
   assert.equal(streams[0].url, 'https://cdn.example/library-matrix.mp4');
-  assert.equal(streams[0].quality, '1080p');
+  assert.equal(streams[0].quality, 'Video');
   assert.match(streams[0].name + ' ' + streams[0].title, /The Matrix/);
   assert.ok(!up.calls.some(u => u.includes('/search?')), 'must not search by title');
   assert.ok(!up.calls.some(u => u.includes('cinemeta') || u.includes('themoviedb')), 'must not fetch external metadata');
