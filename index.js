@@ -338,8 +338,10 @@ function resolveLibraryId(ids, type, deadline) {
   var timeout = new Promise(function (resolve) {
     if (typeof setTimeout === 'function') timer = setTimeout(function () { resolve(null); }, wait);
   });
-  var found = paths.reduce(function (prev, path) {
-    return prev.then(function (hit) { return hit || lookup(path); });
+  // All ids are looked up at once; the first id (IMDb) still wins when both hit.
+  var pending = paths.map(lookup);
+  var found = pending.reduce(function (prev, next) {
+    return prev.then(function (hit) { return hit || next; });
   }, Promise.resolve(null));
   return Promise.race([found, timeout]).catch(function () { return null; }).then(function (hit) {
     if (timer !== null && typeof clearTimeout === 'function') clearTimeout(timer);
@@ -348,13 +350,18 @@ function resolveLibraryId(ids, type, deadline) {
 }
 
 const LIBRARY_SYNC_URL = 'https://cinemabox-library.pages.dev/_cbx/sync/next.json';
-const LIBRARY_SYNC_BUDGET_MS = 35000;
+const LIBRARY_SYNC_BUDGET_MS = 20000;
 const LIBRARY_SYNC_MIN_GAP_MS = 20000;
 const LIBRARY_SYNC_CONCURRENCY = 4;
 const LIBRARY_SYNC_MAX_PAGES = 4;
 var librarySync = { running: false, lastStart: 0, total: null, seen: Object.create(null), priority: [] };
+// Stream lookups in progress. The background sync never competes with them:
+// it starts only after streams were returned and stops as soon as the user
+// opens another title, so CinemaBox answers the playback requests first.
+var activeStreamLookups = 0;
 
 function librarySyncJson(url, headers) {
+  if (activeStreamLookups > 0) return Promise.reject(new Error('yield to stream lookup'));
   return Promise.resolve(fetch(url, { headers: headers })).then(function (response) {
     if (!response || !response.ok) throw new Error('HTTP ' + (response && response.status));
     return response.json();
@@ -399,11 +406,11 @@ async function runLibrarySync(stopAt, configuredHeaders) {
     if (force) delete reportedSeasonLists[id + ':' + seasonCardIds(details).join(',')];
     reportLibrarySeasons(id, details);
   }
-  while (librarySync.priority.length && Date.now() < stopAt) {
+  while (librarySync.priority.length && Date.now() < stopAt && !activeStreamLookups) {
     // Throws outside Iraq (cinema.albox.co answers "Not Found"): sync stops.
     await readSeries(librarySync.priority.shift(), true);
   }
-  for (var round = 0; round < LIBRARY_SYNC_MAX_PAGES && Date.now() < stopAt; round++) {
+  for (var round = 0; round < LIBRARY_SYNC_MAX_PAGES && Date.now() < stopAt && !activeStreamLookups; round++) {
     var next = await librarySyncJson(LIBRARY_SYNC_URL + (librarySync.total ? '?total=' + librarySync.total : ''), { Accept: 'application/json' });
     var queue = [];
     var forced = Object.create(null);
@@ -427,7 +434,7 @@ async function runLibrarySync(stopAt, configuredHeaders) {
     var position = 0;
     var failures = 0;
     async function worker() {
-      while (position < queue.length && Date.now() < stopAt && failures < 5) {
+      while (position < queue.length && Date.now() < stopAt && failures < 5 && !activeStreamLookups) {
         var id = librarySync.priority.length ? librarySync.priority.shift() : queue[position++];
         try {
           await readSeries(id, forced[id] || queue.indexOf(id) === -1);
@@ -760,6 +767,27 @@ function releaseYear(value) {
   }
   var match = String(value).match(/\b(19|20)\d{2}\b/);
   return match ? match[0] : undefined;
+}
+
+// Movie show id -> playback (episode) id. A movie keeps the same playback id,
+// so a title opened again skips the details request entirely.
+const movieEpisodes = new Map();
+const MOVIE_EPISODE_TTL_MS = 12 * 60 * 60 * 1000;
+const MOVIE_EPISODES_MAX = 2000;
+
+function rememberMovieEpisode(showId, episodeId, title) {
+  if (showId == null || episodeId == null || episodeId === '') return;
+  var key = String(showId);
+  movieEpisodes.delete(key);
+  if (movieEpisodes.size >= MOVIE_EPISODES_MAX) movieEpisodes.delete(movieEpisodes.keys().next().value);
+  movieEpisodes.set(key, { episodeId: episodeId, title: title || '', at: Date.now() });
+}
+
+function rememberedMovieEpisode(showId) {
+  var entry = movieEpisodes.get(String(showId));
+  if (!entry) return null;
+  if (Date.now() - entry.at > MOVIE_EPISODE_TTL_MS) { movieEpisodes.delete(String(showId)); return null; }
+  return entry;
 }
 
 function getDetails(id, seasonId, deadline) {
@@ -1411,6 +1439,7 @@ function fetchStreams(type, id, suppliedMeta, deadline, throwOnError) {
   var displayTitle = '';
   var failureStage = 'metadata';
   var external = parseExternalId(id);
+  var openedShowId = null;
 
   if (!external) {
     diagnostic('input', 'UNSUPPORTED_ID', type, id);
@@ -1473,6 +1502,14 @@ function fetchStreams(type, id, suppliedMeta, deadline, throwOnError) {
     }
     failureStage = 'details';
     ensureBudget(deadline, 'show details');
+    openedShowId = found.id;
+    var knownMovie = type === 'movie' ? rememberedMovieEpisode(found.id) : null;
+    if (knownMovie) {
+      // The playback id of a movie never changes: go straight to the player.
+      console.log('[FETCH TRACE] movie-episode-cache', 'show:', found.id);
+      if (!displayTitle) displayTitle = knownMovie.title;
+      return knownMovie.episodeId;
+    }
     console.log('[FETCH TRACE] details-start', 'at:', Date.now());
     return getDetails(found.id, null, deadline).then(function (details) {
       console.log('[FETCH TRACE] details-finish', 'elapsedMs:', Date.now() - stageStart);
@@ -1494,6 +1531,7 @@ function fetchStreams(type, id, suppliedMeta, deadline, throwOnError) {
 
       if (type === 'movie') {
         episodeId = post.episode_id;
+        if (episodeId) rememberMovieEpisode(found.id, episodeId, displayTitle || String(post.title || '').trim());
         return episodeId;
       }
 
@@ -1532,6 +1570,10 @@ function fetchStreams(type, id, suppliedMeta, deadline, throwOnError) {
           if (typeof file === 'string') return { url: file, quality: player.quality };
           return Object.assign({}, file, { url: file.url || file.file || file.src });
         });
+      }
+      if ((!player || !playerVideos.length) && type === 'movie' && openedShowId) {
+        // A remembered playback id that stopped answering is read again next time.
+        movieEpisodes.delete(String(openedShowId));
       }
       if (!player || !playerVideos.length) {
         console.error('[CINEMABOX QUALITY AUDIT]', JSON.stringify({
@@ -2078,6 +2120,10 @@ function getTmdbMetadata(tmdbId, mediaType, deadline) {
 function getStreamsForNuvio(input, mediaType, season, episode) {
   var requestStart = Date.now();
   var deadline = requestStart + PROVIDER_BUDGET_MS;
+  var syncHeaders = null;
+  var syncPriority = null;
+  var metaPrefetch = null;
+  activeStreamLookups++;
   return Promise.resolve().then(function () {
     var args = input && typeof input === 'object'
       ? input
@@ -2088,7 +2134,8 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
     var oldType = rawType === 'tv' ? 'series' : rawType;
     var rawId = String(args.tmdbId || args.id || '').replace(/^imdb:/i, '');
     var libraryMatch = oldType === 'series' ? rawId.match(/^cbx_(\d+)/i) : null;
-    startLibrarySync(requestHeadersByDeadline[deadline], libraryMatch ? libraryMatch[1] : null);
+    syncHeaders = requestHeadersByDeadline[deadline];
+    syncPriority = libraryMatch ? libraryMatch[1] : null;
     // Error-level marker makes plugin invocation distinguishable from player-only logs.
     console.error('[CINEMABOX RUNTIME]', JSON.stringify({
       stage: 'start',
@@ -2186,11 +2233,18 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
       // Titles of CinemaBox Library arrive with their universal id: play the
       // exact CinemaBox title when the library knows it.
       var candidates = [args.imdbId, args.imdb_id, rawId].filter(function (v, i, all) { return v && all.indexOf(v) === i; });
+      // Fetch the Cinemeta metadata while the library is asked, so titles outside
+      // the library do not wait for the library answer before their search.
+      // (TMDB is never called for library titles.)
+      if (!suppliedMeta) {
+        if (/^tt\d+$/i.test(rawId)) metaPrefetch = getExternalMeta(oldType, rawId, deadline);
+        if (metaPrefetch) metaPrefetch.catch(function () {});
+      }
       return resolveLibraryId(candidates, oldType, deadline).then(function (libraryId) {
         if (libraryId) {
           console.log('[LIBRARY XREF]', rawId, '->', libraryId);
           rawId = libraryId;
-          if (oldType === 'series') startLibrarySync(requestHeadersByDeadline[deadline], libraryId.slice(4));
+          if (oldType === 'series') syncPriority = libraryId.slice(4);
           return run(null, null);
         }
         return resolveExternal();
@@ -2201,7 +2255,7 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
     function resolveExternal() {
     if (/^tt\d+$/i.test(rawId)) {
       if (suppliedMeta) return run(rawId, suppliedMeta);
-      return getExternalMeta(oldType, rawId, deadline).then(function (meta) {
+      return (metaPrefetch || getExternalMeta(oldType, rawId, deadline)).then(function (meta) {
         return run(rawId, meta);
       });
     }
@@ -2211,7 +2265,7 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
     if (/^cbx_\d+$/i.test(rawId)) return run(null, null);
     var tmdbStart = Date.now();
     ensureBudget(deadline, 'TMDB metadata');
-    return getTmdbMetadata(rawId, rawType, deadline).then(function (resolved) {
+    return (metaPrefetch || getTmdbMetadata(rawId, rawType, deadline)).then(function (resolved) {
       console.log('[TIMING] TMDB metadata:', Date.now() - tmdbStart, 'ms');
       return run(resolved.imdbId, resolved.meta);
     }).catch(function (error) {
@@ -2232,6 +2286,9 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
     return [];
   }).finally(function () {
     delete requestHeadersByDeadline[deadline];
+    activeStreamLookups = Math.max(0, activeStreamLookups - 1);
+    // Streams are already resolved: the season sync runs only now.
+    startLibrarySync(syncHeaders || {}, syncPriority);
   });
 }
 
