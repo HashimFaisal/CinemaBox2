@@ -20,7 +20,7 @@ function loadInternals(fetchImpl, logger, timers) {
     console: logger || { log() {}, error() {} }
   };
   vm.runInNewContext(
-    source + '\nmodule.exports.__test = { createInternetArchiveProvider, createProviderEngine, redactSensitive, cached, searchCinemaBox, searchCinemaBoxTitles, cache, CACHE_MAX_ENTRIES, DETAILS_CACHE_TTL_MS, PLAYER_CACHE_TTL_MS, SEARCH_CACHE_TTL_MS, METADATA_CACHE_TTL_MS, uniqueStreamVideos, validateStreamUrl, normalizeQuality, normalizeTitle, titleScore, findEpisode, buildStream, fetchStreams, ensureBudget, request, requestWithRetry, getPlayer, getStreamsForNuvio };',
+    source + '\nmodule.exports.__test = { createInternetArchiveProvider, createProviderEngine, redactSensitive, cached, searchCinemaBox, searchCinemaBoxTitles, cache, CACHE_MAX_ENTRIES, DETAILS_CACHE_TTL_MS, PLAYER_CACHE_TTL_MS, SEARCH_CACHE_TTL_MS, METADATA_CACHE_TTL_MS, uniqueStreamVideos, validateStreamUrl, normalizeQuality, qualityFromUrl, videoQuality, normalizeTitle, titleScore, findEpisode, buildStream, fetchStreams, ensureBudget, request, requestWithRetry, getPlayer, getStreamsForNuvio };',
     sandbox,
     { filename: 'index.js' }
   );
@@ -910,6 +910,37 @@ test('UHD provider labels normalize to Nuvio 2160p while preserving HDR labels',
   assert.equal(api.normalizeQuality('1080P'), '1080p');
   assert.equal(api.normalizeQuality(''), 'Video');
   assert.equal(api.normalizeQuality(undefined), 'Video');
+});
+
+test('bare heights, resolutions and named qualities get the p label badges match on', () => {
+  const api = loadInternals(() => {});
+  assert.equal(api.normalizeQuality('1080'), '1080p');
+  assert.equal(api.normalizeQuality('720'), '720p');
+  assert.equal(api.normalizeQuality('1920x1080'), '1080p');
+  assert.equal(api.normalizeQuality('1280 × 720'), '720p');
+  assert.equal(api.normalizeQuality('1080 HDR'), '1080p HDR');
+  assert.equal(api.normalizeQuality('FHD'), '1080p');
+  assert.equal(api.normalizeQuality('Full HD'), '1080p');
+  assert.equal(api.normalizeQuality('HD'), '720p');
+  assert.equal(api.normalizeQuality('SD'), '480p');
+  assert.equal(api.normalizeQuality('2K'), '1440p');
+  assert.equal(api.normalizeQuality('Auto'), 'Auto');
+});
+
+test('a video without a quality label takes the height written in its URL', () => {
+  const api = loadInternals(() => {});
+  assert.equal(api.qualityFromUrl('https://cdn.example.com/v/1080/index.m3u8?token=720'), '1080p');
+  assert.equal(api.qualityFromUrl('https://cdn.example.com/movie_720p.mp4'), '720p');
+  assert.equal(api.qualityFromUrl('https://cdn.example.com/a/b/480.mp4'), '480p');
+  assert.equal(api.qualityFromUrl('https://cdn.example.com/4k/master.m3u8'), '2160p');
+  assert.equal(api.qualityFromUrl('https://cdn.example.com/v/123456/master.m3u8'), null);
+  assert.equal(api.qualityFromUrl('https://cdn.example.com/v/master.m3u8'), null);
+  assert.equal(api.videoQuality({ url: 'https://cdn.example.com/1080/master.m3u8' }), '1080p');
+  assert.equal(api.videoQuality({ url: 'https://cdn.example.com/1080/master.m3u8', quality: '720p' }), '720p', 'the label wins');
+  assert.equal(api.videoQuality({ url: 'https://cdn.example.com/master.m3u8' }), 'Video');
+  const stream = api.buildStream({ url: 'https://cdn.example.com/x/720/master.m3u8' }, 'Film');
+  assert.equal(stream.quality, '720p');
+  assert.equal(stream.name, 'CinemaBox (Film) 720p');
 });
 
 

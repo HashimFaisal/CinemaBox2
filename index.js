@@ -547,7 +547,40 @@ function normalizeQuality(value) {
     suffix = match[2] ? ' ' + match[2].trim() : '';
     return match[1] + 'p' + suffix;
   }
+
+  // Bare heights ("1080") and resolutions ("1920x1080") become the p label
+  // badge packs (Fusion) match on, like 1080p.
+  match = quality.match(/^(?:\d{3,4}\s*[x×]\s*)?(2160|1440|1080|720|576|480|360|240)(?:\s+(.+))?$/i);
+  if (match) {
+    suffix = match[2] ? ' ' + match[2].trim() : '';
+    return match[1] + 'p' + suffix;
+  }
+
+  // Named qualities.
+  match = quality.match(/^(full\s*hd|fhd|qhd|2k|hd|sd)(?:\s+(.+))?$/i);
+  if (match) {
+    var named = { fullhd: '1080p', fhd: '1080p', qhd: '1440p', '2k': '1440p', hd: '720p', sd: '480p' };
+    suffix = match[2] ? ' ' + match[2].trim() : '';
+    return named[match[1].toLowerCase().replace(/\s+/g, '')] + suffix;
+  }
   return quality;
+}
+
+// Height written in the stream URL ("/1080/", "_720p.mp4", "1080.m3u8"), used
+// when the player gives no quality label. null when there is none.
+function qualityFromUrl(url) {
+  var path = String(url || '').split(/[?#]/)[0];
+  var match = path.match(/(?:^|[\/._-])(2160|1440|1080|720|480|360)p?(?=[\/._-]|$)/i);
+  if (match) return match[1] + 'p';
+  if (/(?:^|[\/._-])(?:4k|uhd)(?=[\/._-]|$)/i.test(path)) return '2160p';
+  return null;
+}
+
+// Quality label of a player video: its own label, or the height in its URL.
+function videoQuality(video) {
+  var quality = normalizeQuality(video && video.quality);
+  if (quality !== 'Video') return quality;
+  return qualityFromUrl(video && video.url) || quality;
 }
 function diagnostic(stage, code, type, id, error) {
   var message = error && error.message ? error.message : (error == null ? '' : String(error));
@@ -1344,7 +1377,7 @@ function resolveImdbId(id, mediaType, deadline) {
 }
 function buildStream(video, displayTitle) {
   if (!video || !validateStreamUrl(video.url)) return null;
-  var quality = normalizeQuality(video.quality);
+  var quality = videoQuality(video);
   var streamLabel = 'CinemaBox (' + displayTitle + ') ' + quality;
   var output = {
     name: streamLabel,
@@ -1521,7 +1554,7 @@ function fetchStreams(type, id, suppliedMeta, deadline, throwOnError) {
       playerVideos.forEach(function (video, index) {
         var videoUrl = video && video.url;
         var validUrl = validateStreamUrl(videoUrl);
-        var quality = normalizeQuality(video && video.quality);
+        var quality = videoQuality(video);
         console.log('[PLAYER VIDEO]', 'index:', index,
           'urlValid:', validUrl,
           'quality:', quality);
@@ -1536,7 +1569,7 @@ function fetchStreams(type, id, suppliedMeta, deadline, throwOnError) {
       var rawQualities = [];
       var seenQualities = new Set();
       playerVideos.forEach(function (video) {
-        var quality = normalizeQuality(video && video.quality);
+        var quality = videoQuality(video);
         if (!seenQualities.has(quality)) {
           seenQualities.add(quality);
           rawQualities.push(quality);
