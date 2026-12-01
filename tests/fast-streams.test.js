@@ -1,8 +1,8 @@
 'use strict';
 
-// Opening a title must reach its streams without waiting on background work:
-// the season sync starts only after the streams were returned, library ids are
-// looked up together, and a movie opened again skips the details request.
+// Nuvio runs each plugin call in a fresh QuickJS engine with a blocking fetch
+// and returns the streams only when every pending job is done, so the plugin
+// must make no request beyond what the streams need.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -51,53 +51,33 @@ function movieRoute(url) {
   return response(404, {});
 }
 
-test('the season sync never runs while streams are being resolved', async () => {
+test('no library sync request is made while opening a title', async () => {
   const { getStreams, calls } = load(movieRoute);
   const streams = await getStreams({ tmdbId: 'tt4154796', mediaType: 'movie' });
+  await new Promise((r) => setTimeout(r, 20));
   assert.equal(streams.length, 3, 'all three qualities are returned');
-  const playerIndex = calls.findIndex((c) => c.url.includes('/episodes/player/777'));
-  const syncIndex = calls.findIndex((c) => c.url.includes('/_cbx/sync/next.json'));
-  assert.ok(playerIndex >= 0, 'player read');
-  assert.ok(syncIndex === -1 || syncIndex > playerIndex, 'sync starts only after the player answered');
+  assert.ok(!calls.some((c) => c.url.includes('/_cbx/sync/')));
 });
 
-test('the season sync stops when another title is opened', async () => {
-  let release;
-  const gate = new Promise((resolve) => { release = resolve; });
-  let syncSeriesReads = 0;
-  const { getStreams } = load(async (url) => {
-    if (url.includes('/_cbx/sync/next.json')) return response(200, { page: 1, wanted: [] });
-    if (url.includes('/search?type=SERIES')) return response(200, { results: Array.from({ length: 50 }, (_, i) => ({ id: 9000 + i, type: 'SERIES' })) });
-    if (/dynamic\/9\d{3}/.test(url)) { syncSeriesReads++; await gate; return response(200, { post_info: {}, sections: [] }); }
-    return movieRoute(url);
-  });
-  await getStreams({ tmdbId: 'tt4154796', mediaType: 'movie' });
-  // Let the background sync reach its series reads.
-  for (let i = 0; i < 20 && syncSeriesReads === 0; i++) await new Promise((r) => setTimeout(r, 5));
-  const readsBefore = syncSeriesReads;
-  assert.ok(readsBefore > 0 && readsBefore <= 4, 'sync started after the first title');
-  const second = getStreams({ tmdbId: 'tt4154796', mediaType: 'movie' });
-  release();
-  assert.equal((await second).length, 3);
-  assert.ok(syncSeriesReads <= readsBefore + 4, 'no new sync work while the second title resolves');
-});
-
-test('library ids are looked up together, not one after the other', async () => {
-  let pending = 0;
-  let peak = 0;
-  const { getStreams } = load(async (url) => {
-    if (url.includes('/_cbx/xref/')) {
-      pending++; peak = Math.max(peak, pending);
-      await new Promise((r) => setTimeout(r, 20));
-      pending--;
-      if (url.includes('/tmdb/movie/299534.json')) return response(200, { id: 'cbx_3413', type: 'movie' });
-      return response(404, {});
-    }
-    return movieRoute(url);
-  });
-  const streams = await getStreams({ tmdbId: '299534', imdbId: 'tt0000001', mediaType: 'movie' });
+test('no background sync: a movie costs exactly xref, details and player', async () => {
+  const { getStreams, calls } = load(movieRoute);
+  const streams = await getStreams({ tmdbId: 'tt4154796', mediaType: 'movie' });
+  await new Promise((r) => setTimeout(r, 20));
   assert.equal(streams.length, 3);
-  assert.equal(peak, 2, 'IMDb and TMDB ids asked at the same time');
+  assert.deepEqual(calls.map((c) => c.url.replace(/^https:\/\/[^/]+/, '')), [
+    '/_cbx/xref/imdb/tt4154796.json?type=movie',
+    '/api/v4/shows/shows/dynamic/3413',
+    '/api/v4/shows/episodes/player/777'
+  ]);
+});
+
+test('library lookup stops at the first hit', async () => {
+  const { getStreams, calls } = load(async (url) => {
+    if (url.includes('/_cbx/xref/imdb/tt4154796.json')) return response(200, { id: 'cbx_3413', type: 'movie' });
+    return movieRoute(url);
+  });
+  await getStreams({ tmdbId: '299534', imdbId: 'tt4154796', mediaType: 'movie' });
+  assert.equal(calls.filter((c) => c.url.includes('/_cbx/xref/')).length, 1);
 });
 
 test('the IMDb library id still wins when both ids are known', async () => {
@@ -111,18 +91,42 @@ test('the IMDb library id still wins when both ids are known', async () => {
   assert.ok(!calls.some((c) => c.url.includes('/shows/shows/dynamic/1')));
 });
 
-test('Cinemeta metadata is fetched while the library is asked', async () => {
-  let xrefDone = false;
-  let metaBeforeXref = false;
-  const { getStreams } = load(async (url) => {
-    if (url.includes('/_cbx/xref/')) { await new Promise((r) => setTimeout(r, 30)); xrefDone = true; return response(404, {}); }
-    if (url.includes('cinemeta')) { if (!xrefDone) metaBeforeXref = true; return response(200, { meta: { name: 'Avengers: Endgame', year: '2019' } }); }
-    if (url.includes('/api/v4/search')) return response(200, { results: [{ id: 3413, type: 'MOVIE', title: 'Avengers: Endgame', year: '2019' }], pagination: { total_pages: 1 } });
-    return movieRoute(url);
-  });
-  const streams = await getStreams({ tmdbId: 'tt4154796', mediaType: 'movie' });
-  assert.ok(metaBeforeXref, 'metadata request did not wait for the library');
-  assert.equal(streams.length, 3);
+test('a library title never asks Cinemeta or TMDB', async () => {
+  const { getStreams, calls } = load(movieRoute);
+  await getStreams({ tmdbId: 'tt4154796', mediaType: 'movie' });
+  assert.ok(!calls.some((c) => /cinemeta|themoviedb/.test(c.url)));
+});
+
+function seriesRoute(knownSeasons) {
+  return (url) => {
+    if (url.includes('/_cbx/xref/tmdb/tv/1396.json')) return response(200, Object.assign({ id: 'cbx_21315', type: 'series' }, knownSeasons ? { seasons: knownSeasons } : {}));
+    if (url.includes('/_cbx/report/')) return response(200, { added: 1 });
+    if (url.includes('/shows/shows/dynamic/21315')) return response(200, {
+      post_info: { id: 21315, type: 'SERIES', title: 'Breaking Bad', current_season_id: 501, season_number: 1 },
+      sections: [{ section_type: 'seasons', data: [
+        { id: 501, card_type: 'seasonPoster', title: 'Season 1' },
+        { id: 502, card_type: 'seasonPoster', title: 'Season 2' }
+      ] }]
+    });
+    if (url.includes('/shows/seasons/player/501')) return response(200, { episodes: [{ id: 9001, episode_number: 1, videos: VIDEOS }] });
+    if (url.includes('/shows/episodes/player/9001')) return response(200, { videos: VIDEOS });
+    return response(404, {});
+  };
+}
+
+test('a series episode sends its season list only after the player, and only when the library lacks it', async () => {
+  const unknown = load(seriesRoute([501]));
+  assert.equal((await unknown.getStreams({ tmdbId: '1396', mediaType: 'tv', season: 1, episode: 1 })).length, 3);
+  await new Promise((r) => setTimeout(r, 20));
+  const urls = unknown.calls.map((c) => c.url);
+  const report = urls.findIndex((u) => u.includes('/_cbx/report/21315/501,502.json'));
+  const player = urls.findIndex((u) => u.includes('/episodes/player/9001'));
+  assert.ok(report > player && player >= 0, 'report after the player');
+
+  const known = load(seriesRoute([501, 502]));
+  assert.equal((await known.getStreams({ tmdbId: '1396', mediaType: 'tv', season: 1, episode: 1 })).length, 3);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(!known.calls.some((c) => c.url.includes('/_cbx/report/')), 'no report when the library knows every season');
 });
 
 test('a movie opened again goes straight to the player', async () => {
