@@ -179,7 +179,8 @@ test('bundled entrypoint uses the dedicated season-player API and forwards suppl
 
   assert.equal(result.streams.length, 1);
   assert.equal(result.streams[0].url, 'https://cdn.example.test/episode-101.mp4');
-  assert.equal(result.streams[0].quality, '1080p');
+  assert.equal(result.streams[0].quality, undefined);
+  assert.doesNotMatch(result.streams[0].name + ' ' + result.streams[0].title, /\\b1080p\\b/);
   // The bundled Nuvio entrypoint intentionally exposes video fields only;
   // subtitles returned by the upstream player API are not part of its output.
   assert.equal(result.streams[0].subtitles, undefined);
