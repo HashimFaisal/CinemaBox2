@@ -21,11 +21,7 @@
         "tv"
       ],
       "enabled": true,
-      "hasSettings": false,
-      "supportedPlatforms": [
-        "android",
-        "ios"
-      ]
+      "hasSettings": false
     }
   ]
 }
