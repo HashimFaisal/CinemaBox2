@@ -1550,6 +1550,32 @@ function fetchStreams(type, id, suppliedMeta, deadline, throwOnError) {
         'playerKeys:', Object.keys(player || {}),
         'videosType:', Array.isArray(player && player.videos) ? 'array' : typeof (player && player.videos),
         'videosCount:', playerVideos.length);
+      // Audit only explicit metadata fields; never log stream URLs or signed query tokens.
+      var videoSpecAuditFields = [
+        'codec', 'videoCodec', 'video_codec', 'encoding',
+        'audioCodec', 'audio_codec', 'audio',
+        'hdr', 'hdrFormat', 'hdr_format', 'dynamicRange', 'dynamic_range',
+        'bitDepth', 'bit_depth', 'audioChannels', 'audio_channels',
+        'sizeBytes', 'size', 'language', 'subtitles'
+      ];
+      console.error('[CINEMABOX VIDEO SPECS AUDIT]', JSON.stringify({
+        stage: 'player_response',
+        videos: playerVideos.slice(0, 10).map(function (video, index) {
+          var fields = {};
+          if (video && typeof video === 'object') {
+            videoSpecAuditFields.forEach(function (key) {
+              var value = video[key];
+              if (value == null || typeof value === 'object' && !Array.isArray(value)) return;
+              if (Array.isArray(value)) {
+                fields[key] = { type: 'array', count: value.length };
+              } else {
+                fields[key] = String(value).slice(0, 80);
+              }
+            });
+          }
+          return { index: index, keys: video && typeof video === 'object' ? Object.keys(video) : [], metadata: fields };
+        })
+      }));
       var qualityCounts = Object.create(null);
       playerVideos.forEach(function (video, index) {
         var videoUrl = video && video.url;
