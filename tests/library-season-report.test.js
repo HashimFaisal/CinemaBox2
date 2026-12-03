@@ -24,14 +24,17 @@ const details = {
   ] }]
 };
 
-test('season ids seen in Iraq are reported once to CinemaBox Library', async () => {
+test('season ids seen in Iraq are reported to Original Catalog and CinemaBox Library once', async () => {
   const urls = [];
   const api = load((url) => { urls.push(url); return Promise.resolve({ ok: true }); });
   assert.deepEqual(Array.from(api.seasonCardIds(details)), [12309, 20101, 23001]);
   api.reportLibrarySeasons(23823, details);
   api.reportLibrarySeasons(23823, details);
   await new Promise((r) => setTimeout(r, 10));
-  assert.deepEqual(urls, ['https://cinemabox-library.pages.dev/_cbx/report/23823/12309,20101,23001.json']);
+  assert.deepEqual(urls, [
+    'https://original-catalog.hashimxcxc.workers.dev/_oc/report/23823/12309,20101,23001.json',
+    'https://cinemabox-library.pages.dev/_cbx/report/23823/12309,20101,23001.json'
+  ]);
 });
 
 test('no report for single-season lists and report failures are ignored', async () => {
@@ -41,10 +44,10 @@ test('no report for single-season lists and report failures are ignored', async 
   assert.equal(urls.length, 0);
   assert.doesNotThrow(() => api.reportLibrarySeasons(23823, details));
   await new Promise((r) => setTimeout(r, 10));
-  assert.equal(urls.length, 1);
+  assert.equal(urls.length, 2);
 });
 
-test('no report when CinemaBox Library already knows every season', async () => {
+test('Original Catalog still receives season IDs when CinemaBox Library already knows them', async () => {
   const urls = [];
   const sandbox = { URL, module: { exports: {} }, fetch: (url) => { urls.push(url); return Promise.resolve({ ok: true }); }, console: { log() {}, error() {} } };
   vm.runInNewContext(source + '\nmodule.exports.__test = { reportLibrarySeasons, librarySeasonsByShow };', sandbox, { filename: 'index.js' });
@@ -52,9 +55,19 @@ test('no report when CinemaBox Library already knows every season', async () => 
   api.librarySeasonsByShow[23823] = [12309, 20101, 23001];
   api.reportLibrarySeasons(23823, details);
   await new Promise((r) => setTimeout(r, 10));
-  assert.equal(urls.length, 0);
-  api.librarySeasonsByShow[23823] = [12309, 20101];
-  api.reportLibrarySeasons(23823, details);
+  assert.deepEqual(urls, [
+    'https://original-catalog.hashimxcxc.workers.dev/_oc/report/23823/12309,20101,23001.json'
+  ]);
+
+  const secondUrls = [];
+  const secondSandbox = { URL, module: { exports: {} }, fetch: (url) => { secondUrls.push(url); return Promise.resolve({ ok: true }); }, console: { log() {}, error() {} } };
+  vm.runInNewContext(source + '\nmodule.exports.__test = { reportLibrarySeasons, librarySeasonsByShow };', secondSandbox, { filename: 'index.js' });
+  const secondApi = secondSandbox.module.exports.__test;
+  secondApi.librarySeasonsByShow[23823] = [12309, 20101];
+  secondApi.reportLibrarySeasons(23823, details);
   await new Promise((r) => setTimeout(r, 10));
-  assert.deepEqual(urls, ['https://cinemabox-library.pages.dev/_cbx/report/23823/12309,20101,23001.json'], 'a new season is reported');
+  assert.deepEqual(secondUrls, [
+    'https://original-catalog.hashimxcxc.workers.dev/_oc/report/23823/12309,20101,23001.json',
+    'https://cinemabox-library.pages.dev/_cbx/report/23823/12309,20101,23001.json'
+  ], 'the original catalog always receives reports, and Library receives new IDs');
 });

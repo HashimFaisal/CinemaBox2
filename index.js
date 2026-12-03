@@ -262,6 +262,7 @@ const CINEMETA = 'https://v3-cinemeta.strem.io';
 // list it sends the season ids (show id + season ids only, nothing about the user)
 // so the addon can list all seasons. The addon verifies every id with CinemaBox.
 const LIBRARY_REPORT_URL = 'https://cinemabox-library.pages.dev/_cbx/report/';
+const ORIGINAL_CATALOG_REPORT_URL = 'https://original-catalog.hashimxcxc.workers.dev/_oc/report/';
 var reportedSeasonLists = Object.create(null);
 
 function seasonCardIds(details) {
@@ -306,12 +307,20 @@ function reportLibrarySeasons(showId, details, deadline) {
 function sendSeasonReport(show, ids) {
   if (typeof fetch !== 'function') return;
   var known = librarySeasonsByShow[show];
-  if (Array.isArray(known) && ids.every(function (id) { return known.indexOf(id) !== -1; })) return;
+  var libraryKnowsAll = Array.isArray(known) && ids.every(function (id) { return known.indexOf(id) !== -1; });
   var key = show + ':' + ids.join(',');
   if (reportedSeasonLists[key]) return;
   reportedSeasonLists[key] = true;
   Promise.resolve().then(function () {
-    return fetch(LIBRARY_REPORT_URL + show + '/' + ids.join(',') + '.json');
+    var jobs = [
+      fetch(ORIGINAL_CATALOG_REPORT_URL + show + '/' + ids.join(',') + '.json')
+    ];
+    // Keep the existing CinemaBox Library report working too, but do not spend
+    // its request when its own cross-reference already knows every season.
+    if (!libraryKnowsAll) jobs.push(fetch(LIBRARY_REPORT_URL + show + '/' + ids.join(',') + '.json'));
+    return Promise.all(jobs.map(function (job) {
+      return Promise.resolve(job).catch(function () { return null; });
+    }));
   }).catch(function () {});
 }
 
