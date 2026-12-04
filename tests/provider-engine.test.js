@@ -17,7 +17,17 @@ test('normalizes qualities and rejects unsafe URLs', () => {
   assert.equal(streamRejectionReason(null), 'invalid-item');
   assert.equal(streamRejectionReason({ url: '' }), 'missing-url');
   assert.equal(streamRejectionReason({ url: 'broken' }), 'invalid-url');
-  assert.equal(normalizeStream({ url: 'https://cdn.example/a.mp4', quality: '4K HDR' }, provider).quality, '2160p HDR');
+  const normalized = normalizeStream({
+    url: 'https://cdn.example/a.mp4',
+    quality: '4K HDR',
+    type: 'hls',
+    headers: { Referer: 'https://media.example/' },
+    behaviorHints: { notWebReady: true }
+  }, provider);
+  assert.equal(normalized.quality, '2160p HDR');
+  assert.equal(normalized.type, 'hls');
+  assert.deepEqual(normalized.headers, { Referer: 'https://media.example/' });
+  assert.deepEqual(normalized.behaviorHints, { notWebReady: true });
 });
 
 test('bounds concurrency and sorts streams by quality', async () => {
