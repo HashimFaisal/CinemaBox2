@@ -1,0 +1,173 @@
+{
+  "groups": [
+    {
+      "id": "quality",
+      "name": "Video quality",
+      "color": "#4C9AFF",
+      "isExpanded": true
+    },
+    {
+      "id": "source",
+      "name": "Source",
+      "color": "#36B37E",
+      "isExpanded": true
+    },
+    {
+      "id": "codec",
+      "name": "Video codec",
+      "color": "#6554C0",
+      "isExpanded": true
+    },
+    {
+      "id": "hdr",
+      "name": "HDR",
+      "color": "#FFAB00",
+      "isExpanded": true
+    },
+    {
+      "id": "audio",
+      "name": "Audio",
+      "color": "#00B8D9",
+      "isExpanded": true
+    }
+  ],
+  "filters": [
+    {
+      "id": "q-2160",
+      "groupId": "quality",
+      "name": "4K",
+      "pattern": "(?i)(?<![a-z0-9])(?:2160p|4k)(?![a-z0-9])",
+      "isEnabled": true,
+      "tagStyle": "solid"
+    },
+    {
+      "id": "q-1080",
+      "groupId": "quality",
+      "name": "1080p",
+      "pattern": "(?i)(?<![a-z0-9])1080p(?![a-z0-9])",
+      "isEnabled": true,
+      "tagStyle": "solid"
+    },
+    {
+      "id": "q-720",
+      "groupId": "quality",
+      "name": "720p",
+      "pattern": "(?i)(?<![a-z0-9])720p(?![a-z0-9])",
+      "isEnabled": true,
+      "tagStyle": "solid"
+    },
+    {
+      "id": "q-480",
+      "groupId": "quality",
+      "name": "480p",
+      "pattern": "(?i)(?<![a-z0-9])480p(?![a-z0-9])",
+      "isEnabled": true,
+      "tagStyle": "solid"
+    },
+    {
+      "id": "s-webdl",
+      "groupId": "source",
+      "name": "WEB-DL",
+      "pattern": "(?i)\\bweb[- .]?dl\\b",
+      "isEnabled": true
+    },
+    {
+      "id": "s-web",
+      "groupId": "source",
+      "name": "WEB",
+      "pattern": "(?i)\\bweb(?:rip)?\\b",
+      "isEnabled": true
+    },
+    {
+      "id": "s-bluray",
+      "groupId": "source",
+      "name": "BluRay",
+      "pattern": "(?i)\\bblu[- .]?ray\\b|\\bbdrip\\b",
+      "isEnabled": true
+    },
+    {
+      "id": "s-remux",
+      "groupId": "source",
+      "name": "REMUX",
+      "pattern": "(?i)\\bremux\\b",
+      "isEnabled": true
+    },
+    {
+      "id": "c-hevc",
+      "groupId": "codec",
+      "name": "HEVC",
+      "pattern": "(?i)\\b(?:hevc|h[ .]?265|x265)\\b",
+      "isEnabled": true
+    },
+    {
+      "id": "c-avc",
+      "groupId": "codec",
+      "name": "H.264",
+      "pattern": "(?i)\\b(?:avc|h[ .]?264|x264)\\b",
+      "isEnabled": true
+    },
+    {
+      "id": "h-dv",
+      "groupId": "hdr",
+      "name": "Dolby Vision",
+      "pattern": "(?i)\\b(?:dolby[ .]?vision|dovi)\\b",
+      "isEnabled": true
+    },
+    {
+      "id": "h-hdr10",
+      "groupId": "hdr",
+      "name": "HDR10",
+      "pattern": "(?i)\\bhdr10(?:\\+)?\\b",
+      "isEnabled": true
+    },
+    {
+      "id": "h-hdr",
+      "groupId": "hdr",
+      "name": "HDR",
+      "pattern": "(?i)\\bhdr\\b",
+      "isEnabled": true
+    },
+    {
+      "id": "a-atmos",
+      "groupId": "audio",
+      "name": "Atmos",
+      "pattern": "(?i)\\batmos\\b",
+      "isEnabled": true
+    },
+    {
+      "id": "a-truehd",
+      "groupId": "audio",
+      "name": "TrueHD",
+      "pattern": "(?i)\\btruehd\\b",
+      "isEnabled": true
+    },
+    {
+      "id": "a-dts",
+      "groupId": "audio",
+      "name": "DTS",
+      "pattern": "(?i)\\bdts(?:[- .]?hd)?\\b",
+      "isEnabled": true
+    },
+    {
+      "id": "a-aac",
+      "groupId": "audio",
+      "name": "AAC",
+      "pattern": "(?i)\\baac\\b",
+      "isEnabled": true
+    },
+    {
+      "id": "a-71",
+      "groupId": "audio",
+      "name": "7.1",
+      "pattern": "(?i)\\b7[ .]1\\b",
+      "isEnabled": true
+    },
+    {
+      "id": "a-51",
+      "groupId": "audio",
+      "name": "5.1",
+      "pattern": "(?i)\\b5[ .]1\\b",
+      "isEnabled": true
+    }
+  ]
+}
