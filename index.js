@@ -2114,6 +2114,15 @@ function getTmdbMetadata(tmdbId, mediaType, deadline) {
     });
   }, METADATA_CACHE_TTL_MS);
 }
+// Normalize catalog ids at the plugin boundary. Nuvio/library providers may
+// pass either a bare TMDB id or a namespaced id; keep CinemaBox ids untouched.
+function normalizeIncomingCatalogId(value) {
+  var id = String(value == null ? '' : value).trim();
+  id = id.replace(/^imdb:/i, '');
+  id = id.replace(/^tmdb:/i, '');
+  return id;
+}
+
 function getStreamsForNuvio(input, mediaType, season, episode) {
   var requestStart = Date.now();
   var deadline = requestStart + PROVIDER_BUDGET_MS;
@@ -2125,7 +2134,7 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
     requestHeadersByDeadline[deadline] = configureRequestHeaders(args);
     var rawType = String(args.mediaType || 'movie').toLowerCase();
     var oldType = rawType === 'tv' ? 'series' : rawType;
-    var rawId = String(args.tmdbId || args.id || '').replace(/^imdb:/i, '');
+    var rawId = normalizeIncomingCatalogId(args.tmdbId || args.id || '');
     // Error-level marker makes plugin invocation distinguishable from player-only logs.
     console.error('[CINEMABOX RUNTIME]', JSON.stringify({
       stage: 'start',
