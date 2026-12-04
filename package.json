@@ -1,6 +1,6 @@
 {
   "name": "cinemabox-nuvio-plugin",
-  "version": "2.6.6",
+  "version": "2.6.5",
   "private": true,
   "description": "CinemaBox scraper plugin for Nuvio",
   "scripts": {

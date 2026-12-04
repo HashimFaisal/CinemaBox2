@@ -1234,22 +1234,12 @@ function findLibrarySpecial(details, specialNumber, deadline) {
   }).catch(function () { return null; });
 }
 
-// Number written in a generic episode title ("episode 13", "الحلقة 13 والأخيرة").
-function titleEpisodeNumber(title) {
-  var text = String(title == null ? '' : title).replace(/\.(?:mp4|mkv|avi|m4v|mov|ts|webm)$/i, '')
-    .replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
-  var m = text.match(/^(?:s(?:eason)?\s*\d+\s*[-_.:]?\s*)?(?:episodes?|ep|e|الحلقة|الحلقه|حلقة|حلقه)\s*[-_.:#]?\s*0*(\d{1,4})(?:\s|$|[-_.:)(])/i);
-  var n = m ? Number(m[1]) : NaN;
-  return Number.isSafeInteger(n) && n > 0 ? n : null;
-}
-
-// CinemaBox sometimes gives two episodes the same episode_number ("episode 13"
-// sent as 12 next to the real "episode 12"), which played episode 13 for E12
-// and made E13 unreachable. When a number is used more than once, an entry
-// whose title names another, unused number takes that number. Same rule as
-// CinemaBox Library (src/mappers.js episodeNumbers), so both agree on ids.
-function seasonEpisodeNumbers(episodes) {
-  var raw = episodes.map(function (item) {
+function findEpisodeFromSeasonDetails(sd, seasonNumber, episodeNumber) {
+  var rawSeason = sd && sd.post_info && sd.post_info.season_number;
+  if (rawSeason != null && rawSeason !== '' && Number(rawSeason) !== seasonNumber) return null;
+  var episodes = sd && sd.sections && sd.sections[0] && sd.sections[0].data || [];
+  for (var i = 0; i < episodes.length; i++) {
+    var item = episodes[i];
     var rawNumber = item.episode_number != null ? item.episode_number :
       (item.episodeNumber != null ? item.episodeNumber : item.description);
     var number = Number(rawNumber);
@@ -1259,31 +1249,9 @@ function seasonEpisodeNumbers(episodes) {
         description.match(/\bs\s*0*\d+\s*e\s*0*(\d+)\b/i);
       number = labelled ? Number(labelled[1]) : NaN;
     }
-    return number;
-  });
-  var count = {};
-  var taken = {};
-  raw.forEach(function (n) { if (Number.isSafeInteger(n)) { count[n] = (count[n] || 0) + 1; taken[n] = true; } });
-  return raw.map(function (n, i) {
-    if (!Number.isSafeInteger(n) || n < 1 || count[n] < 2) return n;
-    var fromTitle = titleEpisodeNumber(episodes[i] && (episodes[i].title || episodes[i].name));
-    if (fromTitle == null || fromTitle === n || taken[fromTitle]) return n;
-    taken[fromTitle] = true;
-    count[n]--;
-    return fromTitle;
-  });
-}
-
-function findEpisodeFromSeasonDetails(sd, seasonNumber, episodeNumber) {
-  var rawSeason = sd && sd.post_info && sd.post_info.season_number;
-  if (rawSeason != null && rawSeason !== '' && Number(rawSeason) !== seasonNumber) return null;
-  var episodes = sd && sd.sections && sd.sections[0] && sd.sections[0].data || [];
-  var numbers = seasonEpisodeNumbers(episodes);
-  for (var i = 0; i < episodes.length; i++) {
-    var item = episodes[i];
     var itemSeason = item.seasonNumber != null ? Number(item.seasonNumber) :
       (item.season_number != null ? Number(item.season_number) : seasonNumber);
-    if (itemSeason === seasonNumber && numbers[i] === episodeNumber) return item.id;
+    if (itemSeason === seasonNumber && number === episodeNumber) return item.id;
   }
   return null;
 }
