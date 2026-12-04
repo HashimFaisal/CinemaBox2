@@ -57,7 +57,8 @@ test('PenguPlay movie provider exposes 4K and lower qualities with Nuvio stream 
         { name: '✨ support project', externalUrl: 'https://pengu.uk/donate' },
         {
           name: '🐧 PenguPlay 4K • Arctic',
-          description: 'Inception (2010) • 4K • MKV • HDR',
+          description: 'Inception (2010) • 4K • HLS • HDR',
+          type: 'hls',
           url: 'https://pengu.uk/play/movie-4k?sig=abc',
           behaviorHints: { notWebReady: true, filename: 'Inception.2160p.HDR.mkv', bingeGroup: 'penguplay-arctic-4k' }
         },
