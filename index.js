@@ -1832,18 +1832,18 @@ const PENGUPLAY_CACHE_TTL_MS = 45000;
 function penguQuality(stream) {
   const hints = stream && stream.behaviorHints || {};
   const source = [stream && stream.name, stream && stream.description, hints.filename].filter(Boolean).join(' ');
-  if (/(?:\\b2160p\\b|\\b4k\\b|\\buhd\\b|3840\\s*[x×]\\s*2160)/i.test(source)) {
-    const hdr = /\\b(?:dolby vision|dovi|hdr10\\+|hdr10|hdr)\\b/i.exec(source);
+  if (/(?:\b2160p\b|\b4k\b|\buhd\b|3840\s*[x×]\s*2160)/i.test(source)) {
+    const hdr = /\b(?:dolby vision|dovi|hdr10\+|hdr10|hdr)\b/i.exec(source);
     return '2160p' + (hdr ? ' ' + hdr[0].toUpperCase() : '');
   }
-  const match = /\\b(1440|1080|720|576|480|360)p?\\b/i.exec(source);
+  const match = /\b(1440|1080|720|576|480|360)p?\b/i.exec(source);
   return match ? match[1] + 'p' : 'Video';
 }
 
 function createPenguPlayProvider(options) {
   const config = options || {};
   const fetchImpl = config.fetch || (typeof fetch === 'function' ? fetch : null);
-  const baseUrl = String(config.baseUrl || PENGUPLAY_BASE).replace(/\\/$/, '');
+  const baseUrl = String(config.baseUrl || PENGUPLAY_BASE).replace(/\/$/, '');
   const timeoutMs = Math.max(1000, Number(config.timeoutMs) || 12000);
 
   async function getStreams(context) {
@@ -1854,8 +1854,8 @@ function createPenguPlayProvider(options) {
     if (!fetchImpl) throw new Error('PenguPlay fetch is unavailable');
 
     const id = String(input.id || '').trim();
-    if (kind === 'movie' && !/^(?:tt\\d+|tmdb:\\d+)$/i.test(id)) return [];
-    if (kind === 'series' && !/^(?:tt\\d+|tmdb:\\d+):\\d+:\\d+$/i.test(id)) return [];
+    if (kind === 'movie' && !/^(?:tt\d+|tmdb:\d+)$/i.test(id)) return [];
+    if (kind === 'series' && !/^(?:tt\d+|tmdb:\d+):\d+:\d+$/i.test(id)) return [];
 
     const cacheKey = kind + '|' + id;
     const cachedEntry = PENGUPLAY_CACHE.get(cacheKey);
@@ -1910,7 +1910,7 @@ function createPenguPlayProvider(options) {
       while (PENGUPLAY_CACHE.size > 200) PENGUPLAY_CACHE.delete(PENGUPLAY_CACHE.keys().next().value);
       console.log('[PENGUPLAY]', JSON.stringify({
         type: kind, id: id, rawStreams: raw.length, validStreams: streams.length,
-        quality2160p: streams.filter(function (item) { return /^2160p\\b/i.test(item.quality); }).length
+        quality2160p: streams.filter(function (item) { return /^2160p\b/i.test(item.quality); }).length
       }));
       return streams;
     } finally {
@@ -1925,8 +1925,8 @@ function createPenguPlayProvider(options) {
     supports: function (context) {
       const type = String(context && context.type || '').toLowerCase();
       const id = String(context && context.id || '');
-      return (type === 'movie' && /^(?:tt\\d+|tmdb:\\d+)$/i.test(id)) ||
-        ((type === 'series' || type === 'tv') && /^(?:tt\\d+|tmdb:\\d+):\\d+:\\d+$/i.test(id));
+      return (type === 'movie' && /^(?:tt\d+|tmdb:\d+)$/i.test(id)) ||
+        ((type === 'series' || type === 'tv') && /^(?:tt\d+|tmdb:\d+):\d+:\d+$/i.test(id));
     },
     getStreams: getStreams
   };
