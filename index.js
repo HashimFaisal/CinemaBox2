@@ -2134,7 +2134,12 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
     requestHeadersByDeadline[deadline] = configureRequestHeaders(args);
     var rawType = String(args.mediaType || 'movie').toLowerCase();
     var oldType = rawType === 'tv' ? 'series' : rawType;
-    var rawId = normalizeIncomingCatalogId(args.tmdbId || args.id || '');
+    var incomingId = String(args.tmdbId || args.id || '').trim();
+    // A namespaced TMDB id identifies the active catalog. Do not query the
+    // CinemaBox-only cross-reference for TMDB catalog items; resolve TMDB
+    // metadata and let the CinemaBox stream engine search by title instead.
+    var isExplicitTmdbCatalogId = /^tmdb:/i.test(incomingId);
+    var rawId = normalizeIncomingCatalogId(incomingId);
     // Error-level marker makes plugin invocation distinguishable from player-only logs.
     console.error('[CINEMABOX RUNTIME]', JSON.stringify({
       stage: 'start',
@@ -2228,9 +2233,10 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
         year: args.year || args.releaseDate || args.release_date || ''
       };
     }
-    if (!/^cbx_\d+$/i.test(rawId)) {
-      // Titles of CinemaBox Library arrive with their universal id: play the
-      // exact CinemaBox title when the library knows it.
+    if (!/^cbx_\d+$/i.test(rawId) && !isExplicitTmdbCatalogId) {
+      // Universal IDs from non-TMDB catalogs may use the CinemaBox library
+      // cross-reference when supplied as IMDb/bare IDs. TMDB namespaced IDs
+      // bypass this CinemaBox-specific lookup.
       var candidates = [args.imdbId, args.imdb_id, rawId].filter(function (v, i, all) { return v && all.indexOf(v) === i; });
       return resolveLibraryId(candidates, oldType, deadline).then(function (libraryId) {
         if (libraryId) {
