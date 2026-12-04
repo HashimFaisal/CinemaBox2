@@ -53,3 +53,45 @@ test('TMDB catalog IDs bypass the CinemaBox-only cross-reference', async () => {
   assert.ok(!calls.some((call) => call.includes('/3/tv/tmdb%3A1396')));
   assert.ok(calls.includes('cinema.albox.co/api/v4/search'));
 });
+
+
+test('CinemaBox cbx IDs open the native show directly without TMDB metadata', async () => {
+  const calls = [];
+  const sandbox = {
+    URL,
+    module: { exports: {} },
+    TMDB_API_KEY: 'test-key',
+    console: { log() {}, error() {} },
+    fetch: async (input) => {
+      const url = new URL(String(input));
+      calls.push(url.hostname + url.pathname);
+      if (url.hostname === 'api.themoviedb.org') {
+        throw new Error('CinemaBox cbx IDs must never be sent to TMDB');
+      }
+      if (url.hostname === 'cinema.albox.co' &&
+          url.pathname === '/api/v4/shows/shows/dynamic/27121') {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({
+            post_info: { type: 'SERIES', title: 'Test Series', season_number: 1 },
+            sections: []
+          })
+        };
+      }
+      throw new Error('Unexpected mocked request: ' + url.href);
+    }
+  };
+
+  vm.runInNewContext(source, sandbox, { filename: 'index.js' });
+  const streams = await sandbox.module.exports.getStreams({
+    id: 'cbx_27121',
+    mediaType: 'tv',
+    season: 1,
+    episode: 1
+  });
+
+  assert.deepEqual(Array.from(streams), []);
+  assert.ok(calls.includes('cinema.albox.co/api/v4/shows/shows/dynamic/27121'));
+  assert.ok(!calls.some((call) => call.startsWith('api.themoviedb.org/')));
+});
