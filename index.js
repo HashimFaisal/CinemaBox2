@@ -54,6 +54,8 @@ var createProviderEngine = (function () {
       providerId: provider.id
     };
     if (stream.language) output.language = String(stream.language);
+    if (stream.behaviorHints && typeof stream.behaviorHints === 'object') output.behaviorHints = stream.behaviorHints;
+    if (Array.isArray(stream.subtitles) && stream.subtitles.length) output.subtitles = stream.subtitles.slice();
       if (Number.isFinite(Number(stream.sizeBytes)) && Number(stream.sizeBytes) > 0) output.sizeBytes = Number(stream.sizeBytes);
     if (Number.isFinite(Number(stream.seeders)) && Number(stream.seeders) >= 0) output.seeders = Number(stream.seeders);
     return output;
@@ -1823,6 +1825,113 @@ function createInternetArchiveProvider(options) {
   };
 }
 
+const PENGUPLAY_BASE = 'https://pengu.uk/%7B%22auth_token%22%3A%22Tve5gV8_-X5PE_xlta7EPH6SFM09nbJPXRhntL4imBc%22%7D';
+const PENGUPLAY_CACHE = new Map();
+const PENGUPLAY_CACHE_TTL_MS = 45000;
+
+function penguQuality(stream) {
+  const hints = stream && stream.behaviorHints || {};
+  const source = [stream && stream.name, stream && stream.description, hints.filename].filter(Boolean).join(' ');
+  if (/(?:\\b2160p\\b|\\b4k\\b|\\buhd\\b|3840\\s*[x×]\\s*2160)/i.test(source)) {
+    const hdr = /\\b(?:dolby vision|dovi|hdr10\\+|hdr10|hdr)\\b/i.exec(source);
+    return '2160p' + (hdr ? ' ' + hdr[0].toUpperCase() : '');
+  }
+  const match = /\\b(1440|1080|720|576|480|360)p?\\b/i.exec(source);
+  return match ? match[1] + 'p' : 'Video';
+}
+
+function createPenguPlayProvider(options) {
+  const config = options || {};
+  const fetchImpl = config.fetch || (typeof fetch === 'function' ? fetch : null);
+  const baseUrl = String(config.baseUrl || PENGUPLAY_BASE).replace(/\\/$/, '');
+  const timeoutMs = Math.max(1000, Number(config.timeoutMs) || 12000);
+
+  async function getStreams(context) {
+    const input = context || {};
+    const type = String(input.type || '').toLowerCase();
+    const kind = type === 'tv' || type === 'show' ? 'series' : type;
+    if (kind !== 'movie' && kind !== 'series') return [];
+    if (!fetchImpl) throw new Error('PenguPlay fetch is unavailable');
+
+    const id = String(input.id || '').trim();
+    if (kind === 'movie' && !/^(?:tt\\d+|tmdb:\\d+)$/i.test(id)) return [];
+    if (kind === 'series' && !/^(?:tt\\d+|tmdb:\\d+):\\d+:\\d+$/i.test(id)) return [];
+
+    const cacheKey = kind + '|' + id;
+    const cachedEntry = PENGUPLAY_CACHE.get(cacheKey);
+    if (cachedEntry && cachedEntry.expiresAt > Date.now()) return cachedEntry.streams.slice();
+    if (cachedEntry) PENGUPLAY_CACHE.delete(cacheKey);
+
+    const url = baseUrl + '/stream/' + kind + '/' + id + '.json';
+    const remaining = Number.isFinite(input.deadline) ? input.deadline - Date.now() : timeoutMs;
+    if (remaining <= 0) return [];
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    let timer = null;
+    try {
+      const requestOptions = { headers: { Accept: 'application/json' } };
+      if (controller) requestOptions.signal = controller.signal;
+      const request = Promise.resolve().then(function () { return fetchImpl(url, requestOptions); });
+      let response;
+      if (typeof setTimeout === 'function') {
+        response = await Promise.race([
+          request,
+          new Promise(function (_, reject) {
+            timer = setTimeout(function () {
+              if (controller) controller.abort();
+              reject(new Error('PenguPlay request timeout'));
+            }, Math.max(1, Math.min(timeoutMs, remaining)));
+          })
+        ]);
+      } else {
+        response = await request;
+      }
+      if (!response || !response.ok) throw new Error('PenguPlay HTTP ' + (response && response.status || 'error'));
+      const payload = response.json ? await response.json() : JSON.parse(await response.text());
+      const raw = payload && Array.isArray(payload.streams) ? payload.streams : [];
+      const streams = [];
+      raw.forEach(function (item) {
+        if (!item || typeof item.url !== 'string' || !validHttpUrl(item.url)) return;
+        const quality = penguQuality(item);
+        const name = String(item.name || ('PenguPlay ' + quality));
+        const description = String(item.description || name);
+        const stream = {
+          name: name,
+          title: description,
+          url: item.url,
+          quality: quality
+        };
+        if (item.behaviorHints && typeof item.behaviorHints === 'object') {
+          stream.behaviorHints = item.behaviorHints;
+        }
+        if (Array.isArray(item.subtitles) && item.subtitles.length) stream.subtitles = item.subtitles;
+        streams.push(stream);
+      });
+      PENGUPLAY_CACHE.set(cacheKey, { streams: streams, expiresAt: Date.now() + PENGUPLAY_CACHE_TTL_MS });
+      while (PENGUPLAY_CACHE.size > 200) PENGUPLAY_CACHE.delete(PENGUPLAY_CACHE.keys().next().value);
+      console.log('[PENGUPLAY]', JSON.stringify({
+        type: kind, id: id, rawStreams: raw.length, validStreams: streams.length,
+        quality2160p: streams.filter(function (item) { return /^2160p\\b/i.test(item.quality); }).length
+      }));
+      return streams;
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
+  }
+
+  return {
+    id: 'penguplay',
+    name: 'PenguPlay',
+    timeoutMs: timeoutMs,
+    supports: function (context) {
+      const type = String(context && context.type || '').toLowerCase();
+      const id = String(context && context.id || '');
+      return (type === 'movie' && /^(?:tt\\d+|tmdb:\\d+)$/i.test(id)) ||
+        ((type === 'series' || type === 'tv') && /^(?:tt\\d+|tmdb:\\d+):\\d+:\\d+$/i.test(id));
+    },
+    getStreams: getStreams
+  };
+}
+
 var ENABLE_INTERNET_ARCHIVE_PROVIDER = false;
 
 var cinemaBoxProviderEngine = createProviderEngine({
@@ -1842,7 +1951,10 @@ var cinemaBoxProviderEngine = createProviderEngine({
           return Array.isArray(result && result.streams) ? result.streams : [];
         });
     }
-  }, Object.assign(createInternetArchiveProvider(), {
+  }, Object.assign(createPenguPlayProvider(), {
+    priority: 90,
+    timeoutMs: 12000
+  }), Object.assign(createInternetArchiveProvider(), {
     priority: 50,
     timeoutMs: 12000,
     fallbackOnlyWhenEmpty: true,
@@ -1966,6 +2078,8 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
             url: stream.url,
             quality: stream.quality
           };
+          if (stream.behaviorHints) mappedStream.behaviorHints = stream.behaviorHints;
+          if (stream.subtitles) mappedStream.subtitles = stream.subtitles;
           return mappedStream;
         });
         var providerHealth = cinemaBoxProviderEngine.getHealth();
