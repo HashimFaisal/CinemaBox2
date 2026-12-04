@@ -1783,11 +1783,31 @@ function fetchStreams(type, id, suppliedMeta, deadline, throwOnError) {
           hasSize: ['videoSize', 'sizeBytes', 'size_bytes'].some(function (key) { return video && video[key] != null && Number(video[key]) > 0; })
         }));
       });
-      return Promise.all(uniqueStreamVideos(playerVideos).map(function (video) {
+      return Promise.all(uniqueStreamVideos(playerVideos).map(function (video, index) {
         return inspectMp4Stream(video).then(function (metadata) {
+          // Preview-only audit: report extracted fields, never URLs or filenames.
+          console.error('[MP4 RANGE META]', JSON.stringify({
+            index: index,
+            extracted: Boolean(metadata),
+            keys: metadata ? Object.keys(metadata).sort() : [],
+            quality: metadata && metadata.quality || null,
+            codec: metadata && metadata.codec || null,
+            audio: metadata && metadata.audio || null,
+            channels: metadata && metadata.channels || null,
+            dimensions: metadata && metadata.width && metadata.height
+              ? String(metadata.width) + 'x' + String(metadata.height) : null,
+            sizePresent: Boolean(metadata && Number(metadata.sizeBytes) > 0)
+          }));
           var enrichedVideo = metadata ? Object.assign({}, video, metadata) : video;
           var stream = buildStream(enrichedVideo, displayTitle);
           if (!stream) return null;
+          console.error('[STREAM BADGE AUDIT]', JSON.stringify({
+            index: index,
+            titleHasCodec: /\\b(?:AVC|HEVC|VP9|AV1)\\b/i.test(stream.title || ''),
+            titleHasAudio: /\\b(?:AAC|AC3|EAC3|Opus|ALAC)\\b/i.test(stream.title || ''),
+            titleHasChannels: /\\b\\d+(?:\\.0)?\\b/.test(stream.title || ''),
+            quality: stream.quality
+          }));
           streams.push(stream);
           qualityCounts[stream.quality] = (qualityCounts[stream.quality] || 0) + 1;
           return stream;
