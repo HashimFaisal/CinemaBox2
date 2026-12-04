@@ -257,56 +257,7 @@ var createProviderEngine = (function () {
 const BASE = 'https://cinema.albox.co/api/v4';
 const FALLBACK_BASES = ['https://pucinema.albox.co/api/v4'];
 const CINEMETA = 'https://v3-cinemeta.strem.io';
-// CinemaBox Library (metadata addon). CinemaBox lists every season of a show only
-// to Iraqi networks; the addon runs outside Iraq. When this plugin sees the season
-// list it sends the season ids (show id + season ids only, nothing about the user)
-// so the addon can list all seasons. The addon verifies every id with CinemaBox.
-const ORIGINAL_CATALOG_REPORT_URL = 'https://original-catalog.hashimxcxc.workers.dev/_oc/report/';
-var reportedSeasonLists = Object.create(null);
-
-function seasonCardIds(details) {
-  var ids = [];
-  (details && Array.isArray(details.sections) ? details.sections : []).forEach(function (section) {
-    (section && Array.isArray(section.data) ? section.data : []).forEach(function (item) {
-      if (String(item && item.card_type || '').toLowerCase() !== 'seasonposter') return;
-      var id = Number(item.id);
-      if (Number.isInteger(id) && id > 0 && ids.indexOf(id) === -1) ids.push(id);
-    });
-  });
-  return ids;
-}
-
-var seasonReportsByDeadline = Object.create(null);
-
-function reportOriginalCatalogSeasons(showId, details, deadline) {
-  try {
-    var ids = seasonCardIds(details).slice(0, 100);
-    var show = Number(showId);
-    if (ids.length < 2 || !Number.isInteger(show) || show <= 0) return;
-    if (deadline != null) {
-      var noted = seasonReportsByDeadline[deadline];
-      if (!noted || noted.ids.length < ids.length) seasonReportsByDeadline[deadline] = { show: show, ids: ids };
-      return;
-    }
-    sendOriginalCatalogSeasonReport(show, ids);
-  } catch (e) {}
-}
-
-function sendOriginalCatalogSeasonReport(show, ids) {
-  if (typeof fetch !== 'function') return;
-  var key = show + ':' + ids.join(',');
-  if (reportedSeasonLists[key]) return;
-  reportedSeasonLists[key] = true;
-  Promise.resolve().then(function () {
-    return fetch(ORIGINAL_CATALOG_REPORT_URL + show + '/' + ids.join(',') + '.json');
-  }).catch(function () {});
-}
-
-function flushSeasonReport(deadline) {
-  var noted = seasonReportsByDeadline[deadline];
-  delete seasonReportsByDeadline[deadline];
-  if (noted) sendOriginalCatalogSeasonReport(noted.show, noted.ids);
-}
+// Standalone stream provider: no catalog/library reporting.
 var requestHeadersByDeadline = Object.create(null);
 
 function configureRequestHeaders(args) {
@@ -684,7 +635,6 @@ function getDetails(id, seasonId, deadline) {
   return cached(key, function () {
     console.log('[DETAILS FETCH]', 'show:', id, 'seasonId:', seasonId || 'default');
     return api('shows/shows/dynamic/' + encodeURIComponent(id) + suffix, deadline).then(function (details) {
-      reportOriginalCatalogSeasons(id, details, deadline);
       return details;
     });
   }, DETAILS_CACHE_TTL_MS);
@@ -1962,7 +1912,14 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
     requestHeadersByDeadline[deadline] = configureRequestHeaders(args);
     var rawType = String(args.mediaType || 'movie').toLowerCase();
     var oldType = rawType === 'tv' ? 'series' : rawType;
-    var rawId = String(args.tmdbId || args.id || '').replace(/^imdb:/i, '');
+    var rawId = String(args.tmdbId || args.id || '').trim().replace(/^imdb:/i, '');
+    // Accept standard Nuvio/Stremio IDs with an embedded season:episode suffix.
+    var embeddedEpisode = rawId.match(/^(tmdb:\d+|tt\d+):(\d+):(\d+)$/i);
+    if (embeddedEpisode) {
+      if (args.season == null) args.season = Number(embeddedEpisode[2]);
+      if (args.episode == null) args.episode = Number(embeddedEpisode[3]);
+      rawId = embeddedEpisode[1];
+    }
     // Error-level marker makes plugin invocation distinguishable from player-only logs.
     console.error('[CINEMABOX RUNTIME]', JSON.stringify({
       stage: 'start',
@@ -1988,7 +1945,8 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
     function run(imdbId, meta) {
       // Prefer IMDb when available; otherwise preserve the TMDB identity so
       // fetchStreams can search by the title metadata without Cinemeta.
-      var id = imdbId || 'tmdb:' + rawId;
+      var canonicalTmdbId = /^tmdb:/i.test(rawId) ? rawId : 'tmdb:' + rawId;
+      var id = imdbId || canonicalTmdbId;
       if (oldType === 'series') {
         if (args.season == null || args.episode == null) return [];
         id += ':' + Number(args.season) + ':' + Number(args.episode);
@@ -2067,12 +2025,14 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
     }
     // Use metadata already supplied by Nuvio when TMDB authentication is unavailable.
     if (suppliedMeta) return run(null, suppliedMeta);
-    // Library-specific cbx_ identifiers are intentionally unsupported.
-    if (/^cbx_\d+$/i.test(rawId)) return [];
-    if (/^cbx_\d+$/i.test(rawId)) return run(null, null);
+    var tmdbMatch = /^(?:tmdb:)?(\d+)$/i.exec(rawId);
+    if (!tmdbMatch || Number(tmdbMatch[1]) <= 0) {
+      console.log('[SKIP STREAMS]', 'reason: unsupported-standard-id', 'id:', rawId || 'empty');
+      return [];
+    }
     var tmdbStart = Date.now();
     ensureBudget(deadline, 'TMDB metadata');
-    return getTmdbMetadata(rawId, rawType, deadline).then(function (resolved) {
+    return getTmdbMetadata(tmdbMatch[1], rawType, deadline).then(function (resolved) {
       console.log('[TIMING] TMDB metadata:', Date.now() - tmdbStart, 'ms');
       return run(resolved.imdbId, resolved.meta);
     }).catch(function (error) {
@@ -2093,8 +2053,6 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
     return [];
   }).finally(function () {
     delete requestHeadersByDeadline[deadline];
-    // Streams are ready: report discovered season ids to Original Catalog only.
-    flushSeasonReport(deadline);
   });
 }
 
