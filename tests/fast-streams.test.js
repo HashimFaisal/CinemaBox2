@@ -71,6 +71,20 @@ test('no background sync: a movie costs exactly xref, details and player', async
   ]);
 });
 
+test('verified CinemaBox id in library metadata skips the xref request', async () => {
+  const { getStreams, calls } = load(movieRoute);
+  const streams = await getStreams({
+    tmdbId: 'tt4154796',
+    mediaType: 'movie',
+    meta: { name: 'Avengers: Endgame', cinemaboxId: 'cbx_3413' }
+  });
+  assert.equal(streams.length, 3);
+  assert.deepEqual(Array.from(streams, (stream) => stream.quality), ['1080p', '720p', '480p']);
+  assert.ok(!calls.some((call) => call.url.includes('/_cbx/xref/')), 'metadata id bypasses xref');
+  assert.ok(calls.some((call) => call.url.includes('/shows/shows/dynamic/3413')));
+  assert.ok(calls.some((call) => call.url.includes('/shows/episodes/player/777')));
+});
+
 test('library lookup stops at the first hit', async () => {
   const { getStreams, calls } = load(async (url) => {
     if (url.includes('/_cbx/xref/imdb/tt4154796.json')) return response(200, { id: 'cbx_3413', type: 'movie' });
