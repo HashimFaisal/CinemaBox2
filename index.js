@@ -1612,6 +1612,21 @@ function fetchStreams(type, id, suppliedMeta, deadline, throwOnError) {
         console.log('[PLAYER VIDEO]', 'index:', index,
           'urlValid:', validUrl,
           'quality:', quality);
+        // Preview-only schema audit: log field names and metadata presence, never
+        // stream URLs, filenames, tokens, or raw provider values.
+        var videoKeys = video && typeof video === 'object' ? Object.keys(video).sort() : [];
+        console.log('[PLAYER VIDEO META AUDIT]', JSON.stringify({
+          index: index,
+          keys: videoKeys,
+          hasSource: ['source', 'sourceName', 'releaseSource', 'qualitySource', 'release'].some(function (key) { return video && video[key] != null && String(video[key]).trim() !== ''; }),
+          hasCodec: ['codec', 'videoCodec', 'video_codec', 'encoding'].some(function (key) { return video && video[key] != null && String(video[key]).trim() !== ''; }),
+          hasHdr: ['hdr', 'hdrFormat', 'hdr_format', 'dynamicRange', 'dynamic_range'].some(function (key) { return video && video[key] != null && String(video[key]).trim() !== ''; }),
+          hasAudio: ['audio', 'audioCodec', 'audio_codec'].some(function (key) { return video && video[key] != null && String(video[key]).trim() !== ''; }),
+          hasChannels: ['channels', 'audioChannels', 'audio_channels'].some(function (key) { return video && video[key] != null && String(video[key]).trim() !== ''; }),
+          hasLanguage: ['language', 'audioLanguage', 'audio_language', 'lang'].some(function (key) { return video && video[key] != null && String(video[key]).trim() !== ''; }),
+          hasFilename: ['filename', 'fileName', 'file_name'].some(function (key) { return video && video[key] != null && String(video[key]).trim() !== ''; }),
+          hasSize: ['videoSize', 'sizeBytes', 'size_bytes'].some(function (key) { return video && video[key] != null && Number(video[key]) > 0; })
+        }));
       });
       uniqueStreamVideos(playerVideos).forEach(function (video) {
         var stream = buildStream(video, displayTitle);
