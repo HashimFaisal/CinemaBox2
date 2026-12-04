@@ -1434,6 +1434,25 @@ function inspectMp4Bytes(buffer, totalBytes) {
   var view = new DataView(buffer);
   var root = mp4ReadBoxes(view, 0, view.byteLength);
   var moov = mp4Child(root, 'moov');
+  // A suffix Range response begins in the middle of the file, not at byte 0.
+  // Locate the complete moov atom by its four-byte type and preceding size.
+  if (!moov) {
+    for (var scan = 4; scan + 4 <= view.byteLength; scan++) {
+      if (view.getUint8(scan) !== 109 || view.getUint8(scan + 1) !== 111 ||
+          view.getUint8(scan + 2) !== 111 || view.getUint8(scan + 3) !== 118) continue;
+      var atomStart = scan - 4;
+      var atomSize = view.getUint32(atomStart);
+      var atomHeader = 8;
+      if (atomSize === 1 && atomStart + 16 <= view.byteLength) {
+        atomSize = view.getUint32(atomStart + 8) * 4294967296 + view.getUint32(atomStart + 12);
+        atomHeader = 16;
+      }
+      if (atomSize >= atomHeader && atomStart + atomSize <= view.byteLength) {
+        moov = { type: 'moov', start: atomStart, data: atomStart + atomHeader, end: atomStart + atomSize };
+        break;
+      }
+    }
+  }
   if (!moov) return null;
   var result = { sizeBytes: Number(totalBytes) > 0 ? Number(totalBytes) : null };
   var tracks = mp4ReadBoxes(view, moov.data, moov.end);
