@@ -257,133 +257,7 @@ var createProviderEngine = (function () {
 const BASE = 'https://cinema.albox.co/api/v4';
 const FALLBACK_BASES = ['https://pucinema.albox.co/api/v4'];
 const CINEMETA = 'https://v3-cinemeta.strem.io';
-// CinemaBox Library (metadata addon). CinemaBox lists every season of a show only
-// to Iraqi networks; the addon runs outside Iraq. When this plugin sees the season
-// list it sends the season ids (show id + season ids only, nothing about the user)
-// so the addon can list all seasons. The addon verifies every id with CinemaBox.
-const LIBRARY_REPORT_URL = 'https://cinemabox-library.pages.dev/_cbx/report/';
-const ORIGINAL_CATALOG_REPORT_URL = 'https://original-catalog.hashimxcxc.workers.dev/_oc/report/';
-var reportedSeasonLists = Object.create(null);
-
-function seasonCardIds(details) {
-  var ids = [];
-  (details && Array.isArray(details.sections) ? details.sections : []).forEach(function (section) {
-    (section && Array.isArray(section.data) ? section.data : []).forEach(function (item) {
-      if (String(item && item.card_type || '').toLowerCase() !== 'seasonposter') return;
-      var id = Number(item.id);
-      if (Number.isInteger(id) && id > 0 && ids.indexOf(id) === -1) ids.push(id);
-    });
-  });
-  return ids;
-}
-
-// Season ids CinemaBox Library already knows, by CinemaBox show id (sent with
-// the library xref answer).
-var librarySeasonsByShow = Object.create(null);
-// Season lists read during a lookup, sent once the streams are ready.
-var seasonReportsByDeadline = Object.create(null);
-
-// Nuvio runs each plugin call in a fresh QuickJS engine whose fetch blocks
-// until the answer arrives, and returns the streams only once every pending
-// job has finished. Any extra request therefore delays the streams, so a season
-// list is only noted here and sent at the end of the lookup, and only when the
-// library does not already know all of its seasons.
-function reportLibrarySeasons(showId, details, deadline) {
-  try {
-    var ids = seasonCardIds(details).slice(0, 100);
-    var show = Number(showId);
-    if (ids.length < 2 || !Number.isInteger(show) || show <= 0) return;
-    if (deadline != null) {
-      var noted = seasonReportsByDeadline[deadline];
-      if (!noted || noted.ids.length < ids.length) seasonReportsByDeadline[deadline] = { show: show, ids: ids };
-      return;
-    }
-    sendSeasonReport(show, ids);
-  } catch (e) {
-    // ignore
-  }
-}
-
-function sendSeasonReport(show, ids) {
-  if (typeof fetch !== 'function') return;
-  var known = librarySeasonsByShow[show];
-  var libraryKnowsAll = Array.isArray(known) && ids.every(function (id) { return known.indexOf(id) !== -1; });
-  var key = show + ':' + ids.join(',');
-  if (reportedSeasonLists[key]) return;
-  reportedSeasonLists[key] = true;
-  Promise.resolve().then(function () {
-    var jobs = [
-      fetch(ORIGINAL_CATALOG_REPORT_URL + show + '/' + ids.join(',') + '.json')
-    ];
-    // Keep the existing CinemaBox Library report working too, but do not spend
-    // its request when its own cross-reference already knows every season.
-    if (!libraryKnowsAll) jobs.push(fetch(LIBRARY_REPORT_URL + show + '/' + ids.join(',') + '.json'));
-    return Promise.all(jobs.map(function (job) {
-      return Promise.resolve(job).catch(function () { return null; });
-    }));
-  }).catch(function () {});
-}
-
-function flushSeasonReport(deadline) {
-  var noted = seasonReportsByDeadline[deadline];
-  delete seasonReportsByDeadline[deadline];
-  if (noted) sendSeasonReport(noted.show, noted.ids);
-}
-// Library id mapping. CinemaBox Library publishes its titles under universal
-// ids (IMDb tt..., TMDB) so subtitle addons and other sources work on them.
-// Nuvio then hands this plugin that universal id (or the TMDB number it maps
-// to). The library knows which CinemaBox title the id belongs to (verified
-// links only), so the plugin plays that exact title instead of searching by
-// name. One storage read, 1.5 s at most; any miss or error falls back to the
-// normal title search.
-const LIBRARY_XREF_URL = 'https://cinemabox-library.pages.dev/_cbx/xref/';
-const LIBRARY_XREF_TIMEOUT_MS = 1500;
-var libraryXrefCache = Object.create(null);
-
-function libraryXrefPath(id, type) {
-  var value = String(id || '').trim();
-  var tt = /^(tt\d{5,})$/i.exec(value);
-  if (tt) return 'imdb/' + tt[1].toLowerCase() + '.json?type=' + (type === 'series' ? 'series' : 'movie');
-  var tmdb = /^(?:tmdb:)?(\d+)$/i.exec(value);
-  if (tmdb && Number(tmdb[1]) > 0) return 'tmdb/' + (type === 'series' ? 'tv' : 'movie') + '/' + Number(tmdb[1]) + '.json';
-  return null;
-}
-
-function resolveLibraryId(ids, type, deadline) {
-  var paths = ids.map(function (id) { return libraryXrefPath(id, type); }).filter(Boolean);
-  if (!paths.length || typeof fetch !== 'function') return Promise.resolve(null);
-  var wait = Math.min(LIBRARY_XREF_TIMEOUT_MS, Math.max(0, (deadline || Infinity) - Date.now() - 2000));
-  if (!(wait > 0)) return Promise.resolve(null);
-  function lookup(path) {
-    if (path in libraryXrefCache) return Promise.resolve(libraryXrefCache[path]);
-    return new Promise(function (resolve) { resolve(fetch(LIBRARY_XREF_URL + path)); }).then(function (res) {
-      if (res && res.status === 404) { libraryXrefCache[path] = null; return null; }
-      if (!res || !res.ok) return null;
-      return res.json().then(function (body) {
-        var id = body && /^cbx_\d+$/.test(String(body.id || '')) && body.type === type ? body.id : null;
-        if (id && Array.isArray(body.seasons)) {
-          librarySeasonsByShow[Number(id.slice(4))] = body.seasons.map(Number).filter(function (n) { return Number.isInteger(n) && n > 0; });
-        }
-        libraryXrefCache[path] = id;
-        return id;
-      });
-    }).catch(function () { return null; });
-  }
-  var timer = null;
-  var timeout = new Promise(function (resolve) {
-    if (typeof setTimeout === 'function') timer = setTimeout(function () { resolve(null); }, wait);
-  });
-  // One id after the other, stopping at the first hit: Nuvio's fetch blocks,
-  // so asking every id at once would only add requests.
-  var found = paths.reduce(function (prev, path) {
-    return prev.then(function (hit) { return hit || lookup(path); });
-  }, Promise.resolve(null));
-  return Promise.race([found, timeout]).catch(function () { return null; }).then(function (hit) {
-    if (timer !== null && typeof clearTimeout === 'function') clearTimeout(timer);
-    return hit;
-  });
-}
-
+// Standalone stream provider: no catalog/library reporting.
 var requestHeadersByDeadline = Object.create(null);
 
 function configureRequestHeaders(args) {
@@ -761,7 +635,6 @@ function getDetails(id, seasonId, deadline) {
   return cached(key, function () {
     console.log('[DETAILS FETCH]', 'show:', id, 'seasonId:', seasonId || 'default');
     return api('shows/shows/dynamic/' + encodeURIComponent(id) + suffix, deadline).then(function (details) {
-      reportLibrarySeasons(id, details, deadline);
       return details;
     });
   }, DETAILS_CACHE_TTL_MS);
@@ -1153,15 +1026,7 @@ function parseExternalId(id) {
       episode: match[3] ? Number(match[3]) : null
     };
   }
-  match = value.match(/^cbx_(\d+)(?::(\d+):(\d+))?$/i);
-  if (!match) return null;
-  return {
-    imdbId: null,
-    tmdbId: null,
-    sourceId: match[1],
-    season: match[2] ? Number(match[2]) : null,
-    episode: match[3] ? Number(match[3]) : null
-  };
+  return null;
 }
 
 function findEpisode(details, showId, seasonNumber, episodeNumber, deadline) {
@@ -1205,33 +1070,6 @@ function findEpisode(details, showId, seasonNumber, episodeNumber, deadline) {
     });
   }
   return findEpisodeFromLegacyDetails(details, showId, seasonNumber, episodeNumber, deadline);
-}
-
-function hasSeasonCard(details, seasonNumber) {
-  return (details && Array.isArray(details.sections) ? details.sections : []).some(function (section) {
-    return (section.data || []).some(function (item) {
-      if (String(item.card_type || '').toLowerCase() !== 'seasonposter' || !item.id) return false;
-      var label = String(item.title || '').trim();
-      var match = label.match(/\d+/);
-      var number = /^specials?$/i.test(label) ? 0 : (match ? Number(match[0]) : null);
-      return number === seasonNumber;
-    });
-  });
-}
-
-// CinemaBox Library lists episode_number 0 entries of the current season as
-// season 0 (specials), numbered 1..n in their original order.
-function findLibrarySpecial(details, specialNumber, deadline) {
-  var seasonId = details && details.post_info && details.post_info.current_season_id;
-  if (!seasonId || !Number.isInteger(specialNumber) || specialNumber < 1) return Promise.resolve(null);
-  ensureBudget(deadline, 'season player');
-  return getSeasonPlayer(seasonId, deadline).then(function (payload) {
-    var normalized = normalizeSeasonPlayerPayload(payload);
-    var episodes = normalized && normalized.sections[0].data || [];
-    var specials = episodes.filter(function (item) { return Number(item.episode_number) === 0 && item.id; });
-    var match = specials[specialNumber - 1];
-    return match ? match.id : null;
-  }).catch(function () { return null; });
 }
 
 function findEpisodeFromSeasonDetails(sd, seasonNumber, episodeNumber) {
@@ -1416,15 +1254,7 @@ function fetchStreams(type, id, suppliedMeta, deadline, throwOnError) {
     return ' S' + String(external.season).padStart(2, '0') + 'E' + String(external.episode).padStart(2, '0');
   }
 
-  // CinemaBox Library ids (cbx_<showId>) already are CinemaBox show ids:
-  // open the show directly, no metadata or title search needed.
-  var resolveShow = external.sourceId ? Promise.resolve().then(function () {
-    if (suppliedMeta && (suppliedMeta.name || suppliedMeta.original_name)) {
-      displayTitle = String(suppliedMeta.name || suppliedMeta.original_name) + episodeSuffix();
-    }
-    console.log('[FETCH TRACE] direct-library-id', 'show:', external.sourceId);
-    return { id: external.sourceId, direct: true };
-  }) : (suppliedMeta
+  var resolveShow = (suppliedMeta
     ? Promise.resolve(suppliedMeta)
     : getExternalMeta(type, external.imdbId, deadline)
   ).then(function (meta) {
@@ -1485,15 +1315,6 @@ function fetchStreams(type, id, suppliedMeta, deadline, throwOnError) {
         diagnostic('details', 'DETAILS_PAYLOAD_INCOMPLETE', type, id);
         return null;
       }
-      if (found.direct) {
-        var postType = String(post.type || '').toUpperCase();
-        if (postType && postType !== (type === 'movie' ? 'MOVIE' : 'SERIES')) {
-          diagnostic('details', 'LIBRARY_TYPE_MISMATCH', type, id);
-          return null;
-        }
-        if (!displayTitle) displayTitle = String(post.title || ('CinemaBox ' + external.sourceId)).trim() + episodeSuffix();
-      }
-
       if (type === 'movie') {
         episodeId = post.episode_id;
         if (episodeId) rememberMovieEpisode(found.id, episodeId, displayTitle || String(post.title || '').trim());
@@ -1505,9 +1326,7 @@ function fetchStreams(type, id, suppliedMeta, deadline, throwOnError) {
         return null;
       }
       failureStage = 'episode';
-      var episodeLookup = found.direct && external.season === 0 && !hasSeasonCard(details, 0)
-        ? findLibrarySpecial(details, external.episode, deadline)
-        : findEpisode(details, found.id, external.season, external.episode, deadline);
+      var episodeLookup = findEpisode(details, found.id, external.season, external.episode, deadline);
       return episodeLookup.then(function (resolved) {
         if (!resolved) diagnostic('episode', 'EPISODE_NOT_FOUND', type, id);
         return resolved;
@@ -2091,9 +1910,16 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
       : { tmdbId: input, mediaType: mediaType, season: season, episode: episode };
 
     requestHeadersByDeadline[deadline] = configureRequestHeaders(args);
-    var rawType = String(args.mediaType || 'movie').toLowerCase();
-    var oldType = rawType === 'tv' ? 'series' : rawType;
-    var rawId = String(args.tmdbId || args.id || '').replace(/^imdb:/i, '');
+    var rawType = String(args.mediaType || args.media_type || args.type || 'movie').toLowerCase();
+    var oldType = (rawType === 'tv' || rawType === 'show') ? 'series' : rawType;
+    var rawId = String(args.tmdbId || args.contentId || args.id || '').trim().replace(/^imdb:/i, '');
+    // Accept standard Nuvio/Stremio IDs with an embedded season:episode suffix.
+    var embeddedEpisode = rawId.match(/^(tmdb:\d+|tt\d+):(\d+):(\d+)$/i);
+    if (embeddedEpisode) {
+      if (args.season == null) args.season = Number(embeddedEpisode[2]);
+      if (args.episode == null) args.episode = Number(embeddedEpisode[3]);
+      rawId = embeddedEpisode[1];
+    }
     // Error-level marker makes plugin invocation distinguishable from player-only logs.
     console.error('[CINEMABOX RUNTIME]', JSON.stringify({
       stage: 'start',
@@ -2119,7 +1945,8 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
     function run(imdbId, meta) {
       // Prefer IMDb when available; otherwise preserve the TMDB identity so
       // fetchStreams can search by the title metadata without Cinemeta.
-      var id = imdbId || (/^cbx_\d+$/i.test(rawId) ? rawId : 'tmdb:' + rawId);
+      var canonicalTmdbId = /^tmdb:/i.test(rawId) ? rawId : 'tmdb:' + rawId;
+      var id = imdbId || canonicalTmdbId;
       if (oldType === 'series') {
         if (args.season == null || args.episode == null) return [];
         id += ':' + Number(args.season) + ':' + Number(args.episode);
@@ -2187,19 +2014,6 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
         year: args.year || args.releaseDate || args.release_date || ''
       };
     }
-    if (!/^cbx_\d+$/i.test(rawId)) {
-      // Titles of CinemaBox Library arrive with their universal id: play the
-      // exact CinemaBox title when the library knows it.
-      var candidates = [args.imdbId, args.imdb_id, rawId].filter(function (v, i, all) { return v && all.indexOf(v) === i; });
-      return resolveLibraryId(candidates, oldType, deadline).then(function (libraryId) {
-        if (libraryId) {
-          console.log('[LIBRARY XREF]', rawId, '->', libraryId);
-          rawId = libraryId;
-          return run(null, null);
-        }
-        return resolveExternal();
-      });
-    }
     return resolveExternal();
 
     function resolveExternal() {
@@ -2211,11 +2025,14 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
     }
     // Use metadata already supplied by Nuvio when TMDB authentication is unavailable.
     if (suppliedMeta) return run(null, suppliedMeta);
-    // CinemaBox Library ids need no external metadata.
-    if (/^cbx_\d+$/i.test(rawId)) return run(null, null);
+    var tmdbMatch = /^(?:tmdb:)?(\d+)$/i.exec(rawId);
+    if (!tmdbMatch || Number(tmdbMatch[1]) <= 0) {
+      console.log('[SKIP STREAMS]', 'reason: unsupported-standard-id', 'id:', rawId || 'empty');
+      return [];
+    }
     var tmdbStart = Date.now();
     ensureBudget(deadline, 'TMDB metadata');
-    return getTmdbMetadata(rawId, rawType, deadline).then(function (resolved) {
+    return getTmdbMetadata(tmdbMatch[1], rawType, deadline).then(function (resolved) {
       console.log('[TIMING] TMDB metadata:', Date.now() - tmdbStart, 'ms');
       return run(resolved.imdbId, resolved.meta);
     }).catch(function (error) {
@@ -2236,8 +2053,6 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
     return [];
   }).finally(function () {
     delete requestHeadersByDeadline[deadline];
-    // Streams are ready: send the season list only now (and only if needed).
-    flushSeasonReport(deadline);
   });
 }
 
