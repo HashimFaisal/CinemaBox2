@@ -6,6 +6,8 @@ CinemaBox is a lightweight, standalone Nuvio stream scraper. The official plugin
 
 `Nuvio → CinemaBox + PenguPlay adapters → normalized stream candidates → Nuvio`
 
+- The two primary providers run concurrently. CinemaBox has an 8-second provider deadline with AbortSignal propagation to its API fetches, so a stalled CinemaBox request cannot hold a successful PenguPlay result for the global 45-second budget.
+
 - Primary API: `https://cinema.albox.co/api/v4`
 - Transport fallback: `https://pucinema.albox.co/api/v4`
 - The fallback is used for retryable transport/server failures. A successful empty response is not automatically treated as an outage.
