@@ -2138,8 +2138,7 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
     // A namespaced TMDB id identifies the active catalog. Do not query the
     // CinemaBox-only cross-reference for TMDB catalog items; resolve TMDB
     // metadata and let the CinemaBox stream engine search by title instead.
-    var isExplicitTmdbCatalogId = /^tmdb:/i.test(incomingId) ||
-      (args.tmdbId != null && /^\d+$/.test(String(args.tmdbId).trim()));
+    var isExplicitTmdbCatalogId = /^tmdb:/i.test(incomingId);
     var rawId = normalizeIncomingCatalogId(incomingId);
     // Error-level marker makes plugin invocation distinguishable from player-only logs.
     console.error('[CINEMABOX RUNTIME]', JSON.stringify({
