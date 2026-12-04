@@ -1910,9 +1910,9 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
       : { tmdbId: input, mediaType: mediaType, season: season, episode: episode };
 
     requestHeadersByDeadline[deadline] = configureRequestHeaders(args);
-    var rawType = String(args.mediaType || 'movie').toLowerCase();
-    var oldType = rawType === 'tv' ? 'series' : rawType;
-    var rawId = String(args.tmdbId || args.id || '').trim().replace(/^imdb:/i, '');
+    var rawType = String(args.mediaType || args.media_type || args.type || 'movie').toLowerCase();
+    var oldType = (rawType === 'tv' || rawType === 'show') ? 'series' : rawType;
+    var rawId = String(args.tmdbId || args.contentId || args.id || '').trim().replace(/^imdb:/i, '');
     // Accept standard Nuvio/Stremio IDs with an embedded season:episode suffix.
     var embeddedEpisode = rawId.match(/^(tmdb:\d+|tt\d+):(\d+):(\d+)$/i);
     if (embeddedEpisode) {
