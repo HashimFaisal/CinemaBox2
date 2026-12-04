@@ -159,3 +159,27 @@ test('a remembered movie whose player stops answering is read again next time', 
   assert.equal((await getStreams({ tmdbId: 'cbx_3413', mediaType: 'movie' })).length, 3);
   assert.equal(details(), before + 1, 'details read again');
 });
+
+test('duplicate episode_number: E12 and E13 play their own files', async () => {
+  const route = (url) => {
+    if (url.includes('/_cbx/xref/tmdb/tv/1396.json')) return response(200, { id: 'cbx_21315', type: 'series', seasons: [501] });
+    if (url.includes('/_cbx/report/')) return response(200, { added: 1 });
+    if (url.includes('/shows/shows/dynamic/21315')) return response(200, {
+      post_info: { id: 21315, type: 'SERIES', title: 'Breaking Bad', current_season_id: 501, season_number: 1 },
+      sections: []
+    });
+    // CinemaBox sends "episode 13" as episode_number 12, before the real episode 12.
+    if (url.includes('/shows/seasons/player/501')) return response(200, { episodes: [
+      { id: 9011, episode_number: 11, title: 'episode 11', videos: VIDEOS },
+      { id: 9013, episode_number: 12, title: 'episode 13', videos: VIDEOS },
+      { id: 9012, episode_number: 12, title: 'episode 12', videos: VIDEOS }
+    ] });
+    if (/\/shows\/episodes\/player\/901[123]/.test(url)) return response(200, { videos: VIDEOS });
+    return response(404, {});
+  };
+  for (const [episode, id] of [[12, 9012], [13, 9013]]) {
+    const { getStreams, calls } = load(route);
+    assert.equal((await getStreams({ tmdbId: '1396', mediaType: 'tv', season: 1, episode })).length, 3);
+    assert.ok(calls.some((c) => c.url.includes('/episodes/player/' + id)), 'E' + episode + ' -> ' + id);
+  }
+});
