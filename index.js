@@ -263,6 +263,7 @@ const FALLBACK_BASES = ['https://pucinema.albox.co/api/v4'];
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 // Standalone stream provider: no catalog/library reporting.
 var requestHeadersByDeadline = Object.create(null);
+var requestSignalByDeadline = Object.create(null);
 
 function configureRequestHeaders(args) {
   var configured = Object.create(null);
@@ -504,7 +505,10 @@ function request(url, deadline) {
   // and keep a completed scraper invocation alive until the 45s deadline.
   // Enforce the shared budget at request/stage boundaries without scheduling
   // a per-request timer; this mirrors the timer-free embedded provider engine.
-  return fetch(url, { headers: headers }).then(function (response) {
+  var requestOptions = { headers: headers };
+  var requestSignal = requestSignalByDeadline[deadline];
+  if (requestSignal) requestOptions.signal = requestSignal;
+  return fetch(url, requestOptions).then(function (response) {
     return response.text().then(function (body) {
       ensureBudget(deadline, 'HTTP response body');
       timingLogged = true;
@@ -1976,16 +1980,19 @@ var cinemaBoxProviderEngine = createProviderEngine({
     id: 'cinemabox',
     name: 'CinemaBox',
     priority: 100,
-    // Nuvio's embedded timer implementation can retain completed timers.
-    // fetchStreams enforces the shared deadline before each network stage.
-    skipTimeoutTimer: true,
+    // Give CinemaBox its own short deadline and propagate the engine signal
+    // so a stalled API request is aborted instead of blocking PenguPlay.
+    timeoutMs: 8000,
     getStreams: function (context) {
       var adapterStartedAt = Date.now();
       console.log('[ENGINE TRACE] adapter-start', 'at:', adapterStartedAt);
+      requestSignalByDeadline[context.deadline] = context.signal;
       return fetchStreams(context.type, context.id, context.meta, context.deadline, true)
         .then(function (result) {
           console.log('[ENGINE TRACE] adapter-finish', 'elapsedMs:', Date.now() - adapterStartedAt, 'streams:', Array.isArray(result && result.streams) ? result.streams.length : 0);
           return Array.isArray(result && result.streams) ? result.streams : [];
+        }).finally(function () {
+          delete requestSignalByDeadline[context.deadline];
         });
     }
   }, Object.assign(createPenguPlayProvider(), {
