@@ -1842,7 +1842,7 @@ function penguQuality(stream) {
 
 function createPenguPlayProvider(options) {
   const config = options || {};
-  const fetchImpl = config.fetch || (typeof fetch === 'function' ? fetch : null);
+  function getFetchImpl() { return config.fetch || (typeof fetch === 'function' ? fetch : null); }
   const baseUrl = String(config.baseUrl || PENGUPLAY_BASE).replace(/\/$/, '');
   const timeoutMs = Math.max(1000, Number(config.timeoutMs) || 12000);
 
@@ -1851,6 +1851,7 @@ function createPenguPlayProvider(options) {
     const type = String(input.type || '').toLowerCase();
     const kind = type === 'tv' || type === 'show' ? 'series' : type;
     if (kind !== 'movie' && kind !== 'series') return [];
+    const fetchImpl = getFetchImpl();
     if (!fetchImpl) throw new Error('PenguPlay fetch is unavailable');
 
     const id = String(input.id || '').trim();
