@@ -490,7 +490,7 @@ test('stream objects keep quality badges while hiding resolution text from names
 
   assert.equal(stream.quality, '1080p');
   assert.equal(stream.name, 'CinemaBox (The Flash S02E05)');
-  assert.equal(stream.title, stream.name);
+  assert.equal(stream.title, 'CinemaBox (The Flash S02E05) • 1080p');
   assert.equal(stream.url, 'https://cdn.example/1080p.mp4');
 });
 
