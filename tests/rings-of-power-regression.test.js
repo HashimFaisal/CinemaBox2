@@ -19,6 +19,7 @@ function response(payload, status = 200) {
 
 function makeRingsOfPowerSandbox() {
   const calls = [];
+  const searchTerms = [];
   const videos = [
     { url: 'https://media.example.test/rings-s01e01-1080.mp4', quality: '1080p' },
     { url: 'https://media.example.test/rings-s01e01-720.mp4', quality: '720p' },
@@ -49,6 +50,11 @@ function makeRingsOfPowerSandbox() {
       if (url.hostname === 'cinema.albox.co') return response('Not Found', 404);
 
       if (url.hostname === 'pucinema.albox.co' && url.pathname === '/api/v4/search') {
+        const term = url.searchParams.get('term') || '';
+        searchTerms.push(term);
+        if (!term.toLowerCase().includes('the lord of the rings: the rings of power'.toLowerCase())) {
+          return response({ results: [] });
+        }
         return response({
           results: [{
             id: 27121,
@@ -100,17 +106,22 @@ function makeRingsOfPowerSandbox() {
   };
 
   vm.runInNewContext(source, sandbox, { filename: 'index.js' });
-  return { getStreams: sandbox.module.exports.getStreams, calls };
+  return { getStreams: sandbox.module.exports.getStreams, calls, searchTerms };
 }
 
 test('Rings of Power episode 1 resolves through TMDB, CinemaBox fallback, and season-player video fallback', async () => {
-  const { getStreams, calls } = makeRingsOfPowerSandbox();
+  const { getStreams, calls, searchTerms } = makeRingsOfPowerSandbox();
 
   const streams = await getStreams({
     tmdbId: 'tmdb:84773',
     mediaType: 'tv',
     season: 1,
-    episode: 1
+    episode: 1,
+    meta: {
+      name: 'اسم مترجم لا يطابق اسم CinemaBox',
+      original_name: 'A different localized catalog title',
+      year: '2022'
+    }
   });
 
   assert.equal(streams.length, 3);
@@ -132,6 +143,38 @@ test('Rings of Power episode 1 resolves through TMDB, CinemaBox fallback, and se
   ));
   assert.ok(!calls.some((call) =>
     call.host === 'cinemabox-library.pages.dev'
+  ));
+  assert.ok(searchTerms.length > 0);
+  assert.ok(searchTerms.every((term) =>
+    term.toLowerCase().includes('the lord of the rings: the rings of power'.toLowerCase())
+  ));
+});
+
+test('bare TMDB ids from other catalogs skip CinemaBox Library XREF and use canonical TMDB metadata', async () => {
+  const { getStreams, calls, searchTerms } = makeRingsOfPowerSandbox();
+
+  const streams = await getStreams({
+    tmdbId: 84773,
+    mediaType: 'tv',
+    season: 1,
+    episode: 1,
+    meta: {
+      name: 'Wrong catalog alias',
+      original_name: 'Wrong catalog alias',
+      year: '2022'
+    }
+  });
+
+  assert.equal(streams.length, 3);
+  assert.ok(calls.some((call) =>
+    call.host === 'api.themoviedb.org' && call.path === '/3/tv/84773'
+  ));
+  assert.ok(!calls.some((call) =>
+    call.host === 'cinemabox-library.pages.dev'
+  ));
+  assert.ok(searchTerms.length > 0);
+  assert.ok(searchTerms.every((term) =>
+    term.toLowerCase().includes('the lord of the rings: the rings of power'.toLowerCase())
   ));
 });
 
