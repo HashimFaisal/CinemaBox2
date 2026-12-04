@@ -54,8 +54,20 @@ var createProviderEngine = (function () {
       providerId: provider.id
     };
     if (stream.language) output.language = String(stream.language);
-      if (Number.isFinite(Number(stream.sizeBytes)) && Number(stream.sizeBytes) > 0) output.sizeBytes = Number(stream.sizeBytes);
+    if (Number.isFinite(Number(stream.sizeBytes)) && Number(stream.sizeBytes) > 0) output.sizeBytes = Number(stream.sizeBytes);
     if (Number.isFinite(Number(stream.seeders)) && Number(stream.seeders) >= 0) output.seeders = Number(stream.seeders);
+    if (typeof stream.description === 'string' && stream.description.trim()) {
+      output.description = stream.description.trim();
+    }
+    if (stream.behaviorHints && typeof stream.behaviorHints === 'object') {
+      var hints = {};
+      if (typeof stream.behaviorHints.filename === 'string' && stream.behaviorHints.filename.trim()) {
+        hints.filename = stream.behaviorHints.filename.trim();
+      }
+      var videoSize = Number(stream.behaviorHints.videoSize);
+      if (Number.isFinite(videoSize) && videoSize > 0) hints.videoSize = videoSize;
+      if (Object.keys(hints).length) output.behaviorHints = hints;
+    }
     return output;
   }
   
@@ -1386,14 +1398,44 @@ function resolveImdbId(id, mediaType, deadline) {
 }
 function buildStream(video, displayTitle) {
   if (!video || !validateStreamUrl(video.url)) return null;
+  function firstValue(keys) {
+    for (var i = 0; i < keys.length; i++) {
+      var value = video[keys[i]];
+      if (value == null || typeof value === 'object') continue;
+      var text = String(value).trim();
+      if (text) return text;
+    }
+    return '';
+  }
+
   var quality = videoQuality(video);
   var streamLabel = 'CinemaBox (' + displayTitle + ')';
+  // Only publish technical details explicitly supplied by CinemaBox. Nuvio
+  // parses these labels (and behaviorHints.filename) into its source badges.
+  var source = firstValue(['source', 'sourceName', 'releaseSource', 'qualitySource', 'release']);
+  var codec = firstValue(['codec', 'videoCodec', 'video_codec', 'encoding']);
+  var hdr = firstValue(['hdr', 'hdrFormat', 'hdr_format', 'dynamicRange', 'dynamic_range']);
+  var audio = firstValue(['audio', 'audioCodec', 'audio_codec']);
+  var channels = firstValue(['channels', 'audioChannels', 'audio_channels']);
+  var filename = firstValue(['filename', 'fileName', 'file_name']);
+  var details = [quality, source, codec, hdr, audio, channels].filter(Boolean);
+  var detailText = details.join(' • ');
   var output = {
     name: streamLabel,
-    title: streamLabel,
+    title: streamLabel + (detailText ? ' • ' + detailText : ''),
     url: video.url,
     quality: quality
   };
+  if (detailText) output.description = detailText;
+  if (filename) {
+    output.behaviorHints = { filename: filename };
+  }
+  var size = Number(video.videoSize != null ? video.videoSize :
+    (video.sizeBytes != null ? video.sizeBytes : video.size_bytes));
+  if (Number.isFinite(size) && size > 0) {
+    output.behaviorHints = output.behaviorHints || {};
+    output.behaviorHints.videoSize = size;
+  }
   return output;
 }
 
@@ -2139,6 +2181,8 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
             url: stream.url,
             quality: stream.quality
           };
+          if (stream.description) mappedStream.description = stream.description;
+          if (stream.behaviorHints) mappedStream.behaviorHints = stream.behaviorHints;
           return mappedStream;
         });
         var providerHealth = cinemaBoxProviderEngine.getHealth();
