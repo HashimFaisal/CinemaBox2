@@ -14,7 +14,7 @@
       "id": "cinemabox",
       "name": "CinemaBox",
       "description": "Cinema Box movie and series sources",
-      "version": "2.6.5",
+      "version": "2.6.6",
       "filename": "index.js",
       "supportedTypes": [
         "movie",
