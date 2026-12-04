@@ -40,7 +40,7 @@ async function runPlugin(mockFetch, input) {
 }
 
 function emptyCinemaBox(url) {
-  if (/^https:\/\/(?:pucinema\.)?albox\.co\/api\/v4\/search\?/.test(url)) {
+  if (/^https:\/\/(?:cinema|pucinema)\.albox\.co\/api\/v4\/search\?/.test(url)) {
     return response({ results: [] });
   }
   if (/^https:\/\/v3-cinemeta\.strem\.io\//.test(url)) {
