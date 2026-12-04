@@ -1913,7 +1913,7 @@ function createPenguPlayProvider(options) {
         // PenguPlay hides HLS playlists behind /play/<token> URLs, so the
         // Android player cannot infer the media type from the URL suffix.
         const mediaHints = [item.type, name, description, item.behaviorHints && item.behaviorHints.filename, item.url].filter(Boolean).join(' ');
-        if (/\\bhls\\b|\\.m3u8(?:$|[?#])|[?&]ext=m3u8\\b/i.test(mediaHints)) {
+        if (/\bhls\b|\.m3u8(?:$|[?#])|[?&]ext=m3u8\b/i.test(mediaHints)) {
           stream.type = 'hls';
         } else if (item.type) {
           stream.type = String(item.type).toLowerCase();
