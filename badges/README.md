@@ -12,6 +12,6 @@ The addon cannot silently install or activate this ruleset through its manifest.
 
 ## Metadata matching
 
-The rules match text in the stream's name, title, description, and `behaviorHints.filename`. CinemaBox2 should only include values actually supplied by a provider; do not infer codec, HDR, audio format, channels, language, or file size when the provider does not provide them.
+The rules match the stream title and `behaviorHints.filename` in Nuvio. CinemaBox2 puts verified technical labels in the title so the badge matcher can see them; the description remains available as supplemental detail. Only values explicitly supplied by the provider are included—codec, HDR, audio format, channels, language, and file size are never guessed.
 
 The ruleset is maintained in this repository and is independent of third-party badge artwork packs.
