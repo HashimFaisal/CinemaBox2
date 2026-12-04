@@ -1853,7 +1853,7 @@ function createPenguPlayProvider(options) {
   const config = options || {};
   function getFetchImpl() { return config.fetch || (typeof fetch === 'function' ? fetch : null); }
   const baseUrl = String(config.baseUrl || PENGUPLAY_BASE).replace(/\/$/, '');
-  const timeoutMs = Math.max(1000, Number(config.timeoutMs) || 12000);
+  const timeoutMs = Math.max(1000, Number(config.timeoutMs) || 5000);
 
   async function getStreams(context) {
     const input = context || {};
@@ -1963,7 +1963,7 @@ var cinemaBoxProviderEngine = createProviderEngine({
     }
   }, Object.assign(createPenguPlayProvider(), {
     priority: 90,
-    timeoutMs: 12000
+    timeoutMs: 5000
   }), Object.assign(createInternetArchiveProvider(), {
     priority: 50,
     timeoutMs: 12000,
