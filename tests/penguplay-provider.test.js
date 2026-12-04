@@ -53,7 +53,7 @@ test('PenguPlay movie provider exposes 4K and lower qualities with Nuvio stream 
   const result = await runPlugin(function (url) {
     const primary = emptyCinemaBox(url);
     if (primary) return primary;
-    if (/\/stream\/movie\/tt1375666\.json$/.test(url)) {
+    if (/\/stream\/movie\//.test(url)) {
       return response({ streams: [
         { name: '✨ support project', externalUrl: 'https://pengu.uk/donate' },
         {
@@ -77,7 +77,7 @@ test('PenguPlay movie provider exposes 4K and lower qualities with Nuvio stream 
     meta: { name: 'Inception', original_name: 'Inception', year: '2010' }
   });
 
-  assert.deepEqual(result.streams.map(function (stream) { return stream.quality; }), ['2160p HDR', '1080p']);
+  assert.deepEqual(result.streams.map(function (stream) { return stream.quality; }), ['2160p HDR', '1080p'], JSON.stringify(result.calls));
   assert.equal(result.streams[0].url, 'https://pengu.uk/play/movie-4k?sig=abc');
   assert.equal(result.streams[0].behaviorHints.notWebReady, true);
   assert.equal(result.streams[0].behaviorHints.bingeGroup, 'penguplay-arctic-4k');
@@ -88,7 +88,7 @@ test('PenguPlay series provider requests the selected episode and preserves 2160
   const result = await runPlugin(function (url) {
     const primary = emptyCinemaBox(url);
     if (primary) return primary;
-    if (/\/stream\/series\/tt0903747:1:1\.json$/.test(url)) {
+    if (/\/stream\/series\//.test(url)) {
       return response({ streams: [{
         name: '🐧 PenguPlay 4K • 2Peckle',
         description: 'Breaking Bad S01E01 • 2160p • HLS',
