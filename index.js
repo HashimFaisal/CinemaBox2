@@ -1485,9 +1485,14 @@ function inspectMp4Bytes(buffer, totalBytes) {
         if (width && height) {
           result.width = width;
           result.height = height;
-          var heightLabel = height >= 2000 ? '2160p' : height >= 1300 ? '1440p' :
+          // Use encoded width for common widescreen films (e.g. 1920x800
+          // is a 1080-class source, not 720p merely because it is letterboxed).
+          var heightLabel = width >= 3500 ? '2160p' : width >= 2500 ? '1440p' :
+            width >= 1800 ? '1080p' : width >= 1200 ? '720p' :
+            width >= 800 ? '480p' : width >= 600 ? '360p' :
+            (height >= 2000 ? '2160p' : height >= 1300 ? '1440p' :
             height >= 950 ? '1080p' : height >= 650 ? '720p' :
-            height >= 430 ? '480p' : height >= 300 ? '360p' : '';
+            height >= 430 ? '480p' : height >= 300 ? '360p' : '');
           if (heightLabel) result.quality = heightLabel;
         }
       }
