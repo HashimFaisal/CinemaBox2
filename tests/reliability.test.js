@@ -1456,15 +1456,16 @@ test('host-level "Not Found" page on cinema.albox.co falls back to pucinema; JSO
   assert.equal(urls.length, 1);
 });
 
-test('episode streams fall back to videos already listed in the season player', async () => {
-  const up = libraryUpstream({
-    '/shows/shows/dynamic/900': { post_info: { id: 900, type: 'SERIES', title: 'Fallback Show', season_number: 1, current_season_id: 9001 }, sections: [] },
-    '/shows/seasons/player/9001': { episodes: [
-      { id: 90011, episode_number: 1, title: 'episode 1', videos: [{ url: 'https://cdn.example/fb-e1.mp4', quality: '720p' }] }
-    ] }
+test('episode streams fall back to videos listed in the season player without library dependencies',async()=>{
+  const up=standaloneUpstream({
+    '/api/v4/search?':{results:[{id:900,type:'SERIES',title:'Fallback Show',year:'2020'}]},
+    '/shows/shows/dynamic/900':{post_info:{id:900,type:'SERIES',title:'Fallback Show',season_number:1,current_season_id:9001},sections:[]},
+    '/shows/seasons/player/9001':{episodes:[{id:90011,episode_number:1,title:'episode 1',videos:[{url:'https://cdn.example/fb-e1.mp4',quality:'720p'}]}]},
+    '/shows/episodes/player/90011':{videos:[]}
   });
-  const api = loadInternals(up.fetchImpl);
-  const streams = await api.getStreamsForNuvio({ id: 'cbx_900', mediaType: 'tv', season: 1, episode: 1 });
-  assert.equal(streams.length, 1);
-  assert.equal(streams[0].url, 'https://cdn.example/fb-e1.mp4');
+  const api=loadInternals(up.fetchImpl);
+  const streams=await api.getStreamsForNuvio({id:'tt1234567:1:1',mediaType:'tv',meta:{name:'Fallback Show',year:'2020'}});
+  assert.equal(streams.length,1);
+  assert.equal(streams[0].url,'https://cdn.example/fb-e1.mp4');
+  assert.ok(!up.calls.some(u=>u.includes('/_cbx/')));
 });
