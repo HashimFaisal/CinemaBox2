@@ -70,7 +70,7 @@
       "id": "hdr",
       "groupId": "video",
       "name": "HDR",
-      "pattern": "(?i)\\bhdr\\b",
+      "pattern": "(?i)\\bhdr\\b(?!10)",
       "isEnabled": true,
       "tagColor": "#7C3AED",
       "tagStyle": "filled",
@@ -112,7 +112,7 @@
     },
     {
       "id": "dolby-atmos",
-      "groupId": "audio",
+      "groupId": "audio-tech",
       "name": "Atmos",
       "pattern": "(?i)\\b(atmos|dolby[ ._-]?atmos)\\b",
       "isEnabled": true,
@@ -123,7 +123,7 @@
     },
     {
       "id": "ddp",
-      "groupId": "audio",
+      "groupId": "audio-format",
       "name": "DD+",
       "pattern": "(?i)\\b(ddp|dd\\+|e-?ac-?3)\\b",
       "isEnabled": true,
@@ -134,7 +134,7 @@
     },
     {
       "id": "truehd",
-      "groupId": "audio",
+      "groupId": "audio-format",
       "name": "TrueHD",
       "pattern": "(?i)\\b(truehd|true[ ._-]?hd)\\b",
       "isEnabled": true,
@@ -169,7 +169,7 @@
       "id": "language-en",
       "groupId": "language",
       "name": "EN",
-      "pattern": "(?i)\\b(eng|en)\\b",
+      "pattern": "(?i)\\b(eng|english)\\b",
       "isEnabled": true,
       "tagColor": "#047857",
       "tagStyle": "filled",
@@ -180,7 +180,7 @@
       "id": "language-ar",
       "groupId": "language",
       "name": "AR",
-      "pattern": "(?i)\\b(ara|ar)\\b",
+      "pattern": "(?i)\\b(ara|arabic)\\b|العربية",
       "isEnabled": true,
       "tagColor": "#047857",
       "tagStyle": "filled",
@@ -214,7 +214,7 @@
       "isExpanded": true
     },
     {
-      "id": "audio",
+      "id": "audio-format",
       "name": "Audio",
       "color": "#B45309",
       "isExpanded": true
@@ -229,6 +229,12 @@
       "id": "language",
       "name": "Language",
       "color": "#047857",
+      "isExpanded": true
+    },
+    {
+      "id": "audio-tech",
+      "name": "Audio technology",
+      "color": "#B45309",
       "isExpanded": true
     }
   ]
