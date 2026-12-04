@@ -69,6 +69,7 @@ test('PenguPlay movie provider exposes 4K and lower qualities with Nuvio stream 
         {
           name: '🐧 PenguPlay 1080p • Arctic',
           description: 'Inception (2010) • 1080p',
+          type: 'hls',
           url: 'https://pengu.uk/play/movie-1080?sig=def',
           behaviorHints: { notWebReady: true, filename: 'Inception.1080p.mkv' }
         }
@@ -90,6 +91,7 @@ test('PenguPlay movie provider exposes 4K and lower qualities with Nuvio stream 
     Origin: 'https://media.example'
   }, 'Stremio proxyHeaders.request must become Nuvio plugin playback headers');
   assert.equal(result.streams[0].type, undefined, 'do not infer HLS from addon display text when the original addon omits type');
+  assert.equal(result.streams[1].type, 'hls', 'preserve an explicit upstream stream type');
   assert.ok(result.calls.some(function (call) { return /\/stream\/movie\/tt1375666\.json$/.test(call.url); }));
 });
 
