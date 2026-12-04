@@ -54,6 +54,7 @@ var createProviderEngine = (function () {
       providerId: provider.id
     };
     if (stream.language) output.language = String(stream.language);
+    if (stream.type) output.type = String(stream.type).toLowerCase();
     if (stream.behaviorHints && typeof stream.behaviorHints === 'object') output.behaviorHints = stream.behaviorHints;
     if (Array.isArray(stream.subtitles) && stream.subtitles.length) output.subtitles = stream.subtitles.slice();
       if (Number.isFinite(Number(stream.sizeBytes)) && Number(stream.sizeBytes) > 0) output.sizeBytes = Number(stream.sizeBytes);
