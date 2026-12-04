@@ -1417,12 +1417,15 @@ function buildStream(video, displayTitle) {
   var hdr = firstValue(['hdr', 'hdrFormat', 'hdr_format', 'dynamicRange', 'dynamic_range']);
   var audio = firstValue(['audio', 'audioCodec', 'audio_codec']);
   var channels = firstValue(['channels', 'audioChannels', 'audio_channels']);
+  var language = firstValue(['language', 'audioLanguage', 'audio_language', 'lang']);
   var filename = firstValue(['filename', 'fileName', 'file_name']);
-  var details = [quality, source, codec, hdr, audio, channels].filter(Boolean);
+  var details = [quality, source, codec, hdr, audio, channels, language].filter(Boolean);
   var detailText = details.join(' • ');
   var output = {
     name: streamLabel,
-    title: streamLabel,
+    // Nuvio's badge matcher evaluates the stream text/filename. Keep the
+    // provider's verified technical labels in title, not only description.
+    title: detailText ? streamLabel + ' • ' + detailText : streamLabel,
     url: video.url,
     quality: quality
   };
