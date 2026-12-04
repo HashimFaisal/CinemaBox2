@@ -2175,12 +2175,10 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
     }
 
     var suppliedMeta = args.meta && typeof args.meta === 'object' &&
-      (args.meta.name || args.meta.title || args.meta.original_name ||
-        args.meta.cinemaboxId || args.meta.cbxId || args.meta.cbx_id) ? {
+      (args.meta.name || args.meta.title || args.meta.original_name) ? {
         name: args.meta.name || args.meta.title || args.meta.original_name,
         original_name: args.meta.original_name || args.meta.name || args.meta.title,
-        year: args.meta.year || args.meta.releaseInfo || args.meta.release_date || '',
-        cinemaboxId: args.meta.cinemaboxId || args.meta.cbxId || args.meta.cbx_id || ''
+        year: args.meta.year || args.meta.releaseInfo || args.meta.release_date || ''
       } : null;
     if (!suppliedMeta && (args.title || args.name || args.originalTitle || args.original_name)) {
       suppliedMeta = {
@@ -2188,14 +2186,6 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
         original_name: args.originalTitle || args.original_name || args.title || args.name,
         year: args.year || args.releaseDate || args.release_date || ''
       };
-    }
-    // CinemaBox Library metadata already resolved this universal id to an
-    // exact, verified CinemaBox title. Reuse it and skip the extra xref request.
-    if (!/^cbx_\d+$/i.test(rawId) && suppliedMeta &&
-        /^cbx_\d+$/i.test(String(suppliedMeta.cinemaboxId || ''))) {
-      console.log('[LIBRARY META ID]', rawId, '->', suppliedMeta.cinemaboxId);
-      rawId = suppliedMeta.cinemaboxId;
-      return run(null, suppliedMeta);
     }
     if (!/^cbx_\d+$/i.test(rawId)) {
       // Titles of CinemaBox Library arrive with their universal id: play the
