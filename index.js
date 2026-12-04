@@ -1422,7 +1422,7 @@ function buildStream(video, displayTitle) {
   var detailText = details.join(' • ');
   var output = {
     name: streamLabel,
-    title: streamLabel + (detailText ? ' • ' + detailText : ''),
+    title: streamLabel,
     url: video.url,
     quality: quality
   };
