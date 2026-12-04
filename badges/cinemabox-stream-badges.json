@@ -6,10 +6,10 @@
       "name": "4K",
       "pattern": "(?i)\\b(4k|2160p|uhd)\\b",
       "isEnabled": true,
-      "tagColor": "#6D28D9",
+      "tagColor": "#FF6D28D9",
       "tagStyle": "filled",
-      "textColor": "#FFFFFF",
-      "borderColor": "#6D28D9"
+      "textColor": "#FFFFFFFF",
+      "borderColor": "#FF6D28D9"
     },
     {
       "id": "resolution-1080p",
@@ -17,10 +17,10 @@
       "name": "1080p",
       "pattern": "(?i)\\b(1080p|fhd)\\b",
       "isEnabled": true,
-      "tagColor": "#2563EB",
+      "tagColor": "#FF2563EB",
       "tagStyle": "filled",
-      "textColor": "#FFFFFF",
-      "borderColor": "#2563EB"
+      "textColor": "#FFFFFFFF",
+      "borderColor": "#FF2563EB"
     },
     {
       "id": "resolution-720p",
@@ -28,10 +28,10 @@
       "name": "720p",
       "pattern": "(?i)\\b720p\\b",
       "isEnabled": true,
-      "tagColor": "#2563EB",
+      "tagColor": "#FF2563EB",
       "tagStyle": "filled",
-      "textColor": "#FFFFFF",
-      "borderColor": "#2563EB"
+      "textColor": "#FFFFFFFF",
+      "borderColor": "#FF2563EB"
     },
     {
       "id": "source-webdl",
@@ -39,10 +39,10 @@
       "name": "WEB-DL",
       "pattern": "(?i)\\b(web[ ._-]?dl|webdl)\\b",
       "isEnabled": true,
-      "tagColor": "#0F766E",
+      "tagColor": "#FF0F766E",
       "tagStyle": "filled",
-      "textColor": "#FFFFFF",
-      "borderColor": "#0F766E"
+      "textColor": "#FFFFFFFF",
+      "borderColor": "#FF0F766E"
     },
     {
       "id": "source-webrip",
@@ -50,10 +50,10 @@
       "name": "WEBRip",
       "pattern": "(?i)\\b(web[ ._-]?rip|webrip)\\b",
       "isEnabled": true,
-      "tagColor": "#0F766E",
+      "tagColor": "#FF0F766E",
       "tagStyle": "filled",
-      "textColor": "#FFFFFF",
-      "borderColor": "#0F766E"
+      "textColor": "#FFFFFFFF",
+      "borderColor": "#FF0F766E"
     },
     {
       "id": "hdr10",
@@ -61,10 +61,10 @@
       "name": "HDR10",
       "pattern": "(?i)\\bhdr10\\b",
       "isEnabled": true,
-      "tagColor": "#7C3AED",
+      "tagColor": "#FF7C3AED",
       "tagStyle": "filled",
-      "textColor": "#FFFFFF",
-      "borderColor": "#7C3AED"
+      "textColor": "#FFFFFFFF",
+      "borderColor": "#FF7C3AED"
     },
     {
       "id": "hdr",
@@ -72,10 +72,10 @@
       "name": "HDR",
       "pattern": "(?i)\\bhdr\\b(?!10)",
       "isEnabled": true,
-      "tagColor": "#7C3AED",
+      "tagColor": "#FF7C3AED",
       "tagStyle": "filled",
-      "textColor": "#FFFFFF",
-      "borderColor": "#7C3AED"
+      "textColor": "#FFFFFFFF",
+      "borderColor": "#FF7C3AED"
     },
     {
       "id": "dolby-vision",
@@ -83,10 +83,10 @@
       "name": "Dolby Vision",
       "pattern": "(?i)\\b(dolby[ ._-]?vision|dovi)\\b",
       "isEnabled": true,
-      "tagColor": "#7C3AED",
+      "tagColor": "#FF7C3AED",
       "tagStyle": "filled",
-      "textColor": "#FFFFFF",
-      "borderColor": "#7C3AED"
+      "textColor": "#FFFFFFFF",
+      "borderColor": "#FF7C3AED"
     },
     {
       "id": "hevc",
@@ -94,10 +94,10 @@
       "name": "HEVC",
       "pattern": "(?i)\\b(hevc|h[ ._-]?265|x265)\\b",
       "isEnabled": true,
-      "tagColor": "#1D4ED8",
+      "tagColor": "#FF1D4ED8",
       "tagStyle": "filled",
-      "textColor": "#FFFFFF",
-      "borderColor": "#1D4ED8"
+      "textColor": "#FFFFFFFF",
+      "borderColor": "#FF1D4ED8"
     },
     {
       "id": "avc",
@@ -105,10 +105,10 @@
       "name": "AVC",
       "pattern": "(?i)\\b(avc|h[ ._-]?264|x264)\\b",
       "isEnabled": true,
-      "tagColor": "#1D4ED8",
+      "tagColor": "#FF1D4ED8",
       "tagStyle": "filled",
-      "textColor": "#FFFFFF",
-      "borderColor": "#1D4ED8"
+      "textColor": "#FFFFFFFF",
+      "borderColor": "#FF1D4ED8"
     },
     {
       "id": "dolby-atmos",
@@ -116,10 +116,10 @@
       "name": "Atmos",
       "pattern": "(?i)\\b(atmos|dolby[ ._-]?atmos)\\b",
       "isEnabled": true,
-      "tagColor": "#B45309",
+      "tagColor": "#FFB45309",
       "tagStyle": "filled",
-      "textColor": "#FFFFFF",
-      "borderColor": "#B45309"
+      "textColor": "#FFFFFFFF",
+      "borderColor": "#FFB45309"
     },
     {
       "id": "ddp",
@@ -127,10 +127,10 @@
       "name": "DD+",
       "pattern": "(?i)\\b(ddp|dd\\+|e-?ac-?3)\\b",
       "isEnabled": true,
-      "tagColor": "#B45309",
+      "tagColor": "#FFB45309",
       "tagStyle": "filled",
-      "textColor": "#FFFFFF",
-      "borderColor": "#B45309"
+      "textColor": "#FFFFFFFF",
+      "borderColor": "#FFB45309"
     },
     {
       "id": "truehd",
@@ -138,10 +138,10 @@
       "name": "TrueHD",
       "pattern": "(?i)\\b(truehd|true[ ._-]?hd)\\b",
       "isEnabled": true,
-      "tagColor": "#B45309",
+      "tagColor": "#FFB45309",
       "tagStyle": "filled",
-      "textColor": "#FFFFFF",
-      "borderColor": "#B45309"
+      "textColor": "#FFFFFFFF",
+      "borderColor": "#FFB45309"
     },
     {
       "id": "surround-51",
@@ -149,10 +149,10 @@
       "name": "5.1",
       "pattern": "(?i)\\b5[ ._-]?1\\b",
       "isEnabled": true,
-      "tagColor": "#475569",
+      "tagColor": "#FF475569",
       "tagStyle": "filled",
-      "textColor": "#FFFFFF",
-      "borderColor": "#475569"
+      "textColor": "#FFFFFFFF",
+      "borderColor": "#FF475569"
     },
     {
       "id": "surround-71",
@@ -160,10 +160,10 @@
       "name": "7.1",
       "pattern": "(?i)\\b7[ ._-]?1\\b",
       "isEnabled": true,
-      "tagColor": "#475569",
+      "tagColor": "#FF475569",
       "tagStyle": "filled",
-      "textColor": "#FFFFFF",
-      "borderColor": "#475569"
+      "textColor": "#FFFFFFFF",
+      "borderColor": "#FF475569"
     },
     {
       "id": "language-en",
@@ -171,10 +171,10 @@
       "name": "EN",
       "pattern": "(?i)\\b(eng|english)\\b",
       "isEnabled": true,
-      "tagColor": "#047857",
+      "tagColor": "#FF047857",
       "tagStyle": "filled",
-      "textColor": "#FFFFFF",
-      "borderColor": "#047857"
+      "textColor": "#FFFFFFFF",
+      "borderColor": "#FF047857"
     },
     {
       "id": "language-ar",
@@ -182,59 +182,59 @@
       "name": "AR",
       "pattern": "(?i)\\b(ara|arabic)\\b|العربية",
       "isEnabled": true,
-      "tagColor": "#047857",
+      "tagColor": "#FF047857",
       "tagStyle": "filled",
-      "textColor": "#FFFFFF",
-      "borderColor": "#047857"
+      "textColor": "#FFFFFFFF",
+      "borderColor": "#FF047857"
     }
   ],
   "groups": [
     {
       "id": "resolution",
       "name": "Resolution",
-      "color": "#2563EB",
+      "color": "#FF2563EB",
       "isExpanded": true
     },
     {
       "id": "source",
       "name": "Source",
-      "color": "#0F766E",
+      "color": "#FF0F766E",
       "isExpanded": true
     },
     {
       "id": "video",
       "name": "Video HDR",
-      "color": "#7C3AED",
+      "color": "#FF7C3AED",
       "isExpanded": true
     },
     {
       "id": "codec",
       "name": "Video codec",
-      "color": "#1D4ED8",
+      "color": "#FF1D4ED8",
       "isExpanded": true
     },
     {
       "id": "audio-format",
       "name": "Audio",
-      "color": "#B45309",
+      "color": "#FFB45309",
       "isExpanded": true
     },
     {
       "id": "channels",
       "name": "Audio channels",
-      "color": "#475569",
+      "color": "#FF475569",
       "isExpanded": true
     },
     {
       "id": "language",
       "name": "Language",
-      "color": "#047857",
+      "color": "#FF047857",
       "isExpanded": true
     },
     {
       "id": "audio-tech",
       "name": "Audio technology",
-      "color": "#B45309",
+      "color": "#FFB45309",
       "isExpanded": true
     }
   ]
