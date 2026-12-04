@@ -1,0 +1,54 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
+
+test('namespaced TMDB ids are normalized before xref and metadata lookup', async () => {
+  const calls = [];
+  const sandbox = {
+    URL,
+    module: { exports: {} },
+    TMDB_API_KEY: 'test-key',
+    console: { log() {}, error() {} },
+    fetch: async (input) => {
+      const url = new URL(String(input));
+      calls.push(url.hostname + url.pathname);
+      let payload = {};
+      if (url.hostname === 'cinemabox-library.pages.dev') {
+        return { ok: false, status: 404, text: async () => '{}' };
+      }
+      if (url.hostname === 'api.themoviedb.org' && url.pathname === '/3/tv/1396') {
+        payload = {
+          id: 1396,
+          name: 'Breaking Bad',
+          original_name: 'Breaking Bad',
+          first_air_date: '2008-01-20',
+          external_ids: { imdb_id: 'tt0903747' }
+        };
+      } else if (url.hostname === 'cinema.albox.co' && url.pathname === '/api/v4/search') {
+        payload = { results: [] };
+      } else {
+        throw new Error('Unexpected mocked request: ' + url.href);
+      }
+      return { ok: true, status: 200, text: async () => JSON.stringify(payload) };
+    }
+  };
+
+  vm.runInNewContext(source, sandbox, { filename: 'index.js' });
+  const streams = await sandbox.module.exports.getStreams({
+    tmdbId: 'tmdb:1396',
+    mediaType: 'tv',
+    season: 1,
+    episode: 1
+  });
+
+  assert.deepEqual(Array.from(streams), []);
+  assert.ok(calls.includes('api.themoviedb.org/3/tv/1396'));
+  assert.ok(!calls.some((call) => call.includes('/3/tv/tmdb%3A1396')));
+  assert.ok(calls.includes('cinema.albox.co/api/v4/search'));
+});
