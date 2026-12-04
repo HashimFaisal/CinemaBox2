@@ -80,6 +80,7 @@ test('PenguPlay movie provider exposes 4K and lower qualities with Nuvio stream 
   assert.equal(result.streams[0].url, 'https://pengu.uk/play/movie-4k?sig=abc');
   assert.equal(result.streams[0].behaviorHints.notWebReady, true);
   assert.equal(result.streams[0].behaviorHints.bingeGroup, 'penguplay-arctic-4k');
+  assert.equal(result.streams[0].type, 'hls', 'opaque /play URL should carry explicit HLS type');
   assert.ok(result.calls.some(function (call) { return /\/stream\/movie\/tt1375666\.json$/.test(call.url); }));
 });
 
