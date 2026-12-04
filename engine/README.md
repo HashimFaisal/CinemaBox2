@@ -10,7 +10,7 @@ CinemaBox is a lightweight, standalone Nuvio stream scraper. The official plugin
 - Transport fallback: `https://pucinema.albox.co/api/v4`
 - The fallback is used for retryable transport/server failures. A successful empty response is not automatically treated as an outage.
 - PenguPlay is queried alongside CinemaBox for movies and selected TV episodes; its Stremio stream response is normalized, cached briefly, and capped at a five-second lookup timeout.
-- PenguPlay `behaviorHints` are retained because some returned `/play/` streams are marked `notWebReady` or require upstream request hints. Actual playback still needs verification in Nuvio.
+- PenguPlay `behaviorHints` are retained because returned `/play/` streams are commonly marked `notWebReady` and may carry upstream request hints. Stream `type` is passed through only when PenguPlay explicitly supplies it; the adapter does not infer HLS from display text, matching the original addon's response contract. Actual playback still needs verification in Nuvio.
 - Internet Archive remains disabled by default and is not part of the active source path.
 
 ## Professional engine capabilities
