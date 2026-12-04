@@ -24,8 +24,7 @@ async function runPlugin(mockFetch, input) {
     calls.push({ url: String(url), options: options || {} });
     return mockFetch(String(url), options || {});
   };
-  console.error = function () {};
-  console.log = function () {};
+  // Keep runtime diagnostics visible in CI when an upstream adapter rejects a result.
   const modulePath = require.resolve('../index.js');
   delete require.cache[modulePath];
   try {
