@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
 
-test('namespaced TMDB ids are normalized before xref and metadata lookup', async () => {
+test('TMDB catalog IDs bypass the CinemaBox-only cross-reference', async () => {
   const calls = [];
   const sandbox = {
     URL,
@@ -20,7 +20,7 @@ test('namespaced TMDB ids are normalized before xref and metadata lookup', async
       calls.push(url.hostname + url.pathname);
       let payload = {};
       if (url.hostname === 'cinemabox-library.pages.dev') {
-        return { ok: false, status: 404, text: async () => '{}' };
+        throw new Error('TMDB catalog must not call the CinemaBox-only xref');
       }
       if (url.hostname === 'api.themoviedb.org' && url.pathname === '/3/tv/1396') {
         payload = {
@@ -49,6 +49,7 @@ test('namespaced TMDB ids are normalized before xref and metadata lookup', async
 
   assert.deepEqual(Array.from(streams), []);
   assert.ok(calls.includes('api.themoviedb.org/3/tv/1396'));
+  assert.ok(!calls.some((call) => call.startsWith('cinemabox-library.pages.dev/')));
   assert.ok(!calls.some((call) => call.includes('/3/tv/tmdb%3A1396')));
   assert.ok(calls.includes('cinema.albox.co/api/v4/search'));
 });
