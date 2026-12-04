@@ -1829,6 +1829,15 @@ const PENGUPLAY_BASE = 'https://pengu.uk/%7B%22auth_token%22%3A%22Tve5gV8_-X5PE_
 const PENGUPLAY_CACHE = new Map();
 const PENGUPLAY_CACHE_TTL_MS = 45000;
 
+function validPenguStreamUrl(value) {
+  if (typeof value !== 'string' || !value || value !== value.trim() || /\\s|\\\\/.test(value)) return false;
+  try {
+    const parsed = new URL(value);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      Boolean(parsed.hostname) && !parsed.username && !parsed.password;
+  } catch (_) { return false; }
+}
+
 function penguQuality(stream) {
   const hints = stream && stream.behaviorHints || {};
   const source = [stream && stream.name, stream && stream.description, hints.filename].filter(Boolean).join(' ');
@@ -1891,7 +1900,7 @@ function createPenguPlayProvider(options) {
       const raw = payload && Array.isArray(payload.streams) ? payload.streams : [];
       const streams = [];
       raw.forEach(function (item) {
-        if (!item || typeof item.url !== 'string' || !validHttpUrl(item.url)) return;
+        if (!item || typeof item.url !== 'string' || !validPenguStreamUrl(item.url)) return;
         const quality = penguQuality(item);
         const name = String(item.name || ('PenguPlay ' + quality));
         const description = String(item.description || name);
