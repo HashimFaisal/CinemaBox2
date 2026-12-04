@@ -79,7 +79,7 @@ test('verified CinemaBox id in library metadata skips the xref request', async (
     meta: { name: 'Avengers: Endgame', cinemaboxId: 'cbx_3413' }
   });
   assert.equal(streams.length, 3);
-  assert.deepEqual(streams.map((stream) => stream.quality), ['1080p', '720p', '480p']);
+  assert.deepEqual(Array.from(streams, (stream) => stream.quality), ['1080p', '720p', '480p']);
   assert.ok(!calls.some((call) => call.url.includes('/_cbx/xref/')), 'metadata id bypasses xref');
   assert.ok(calls.some((call) => call.url.includes('/shows/shows/dynamic/3413')));
   assert.ok(calls.some((call) => call.url.includes('/shows/episodes/player/777')));
