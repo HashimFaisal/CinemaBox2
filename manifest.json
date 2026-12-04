@@ -1,7 +1,7 @@
 {
   "id": "cinemabox-preview",
   "name": "CinemaBox Preview",
-  "version": "2.6.5-preview.4",
+  "version": "2.6.5-preview.5",
   "description": "Cinema Box direct movie and TV episode streams with Turbo Speed.",
   "author": "Community",
   "logo": "https://cinema.albox.co/favicon.ico",
@@ -14,7 +14,7 @@
       "id": "cinemabox-preview",
       "name": "CinemaBox Preview",
       "description": "CinemaBox preview build with native Nuvio stream badge metadata",
-      "version": "2.6.5-preview.4",
+      "version": "2.6.5-preview.5",
       "filename": "index.js",
       "supportedTypes": [
         "movie",
