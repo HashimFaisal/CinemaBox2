@@ -150,7 +150,7 @@ test('Rings of Power episode 1 resolves through TMDB, CinemaBox fallback, and se
   ));
 });
 
-test('bare TMDB ids from other catalogs skip CinemaBox Library XREF and use canonical TMDB metadata', async () => {
+test('bare TMDB ids from other catalogs fall back to canonical TMDB metadata after XREF miss', async () => {
   const { getStreams, calls, searchTerms } = makeRingsOfPowerSandbox();
 
   const streams = await getStreams({
