@@ -22,7 +22,17 @@ test('CinemaBox provider adapter preserves Nuvio stream contract', async () => {
     } else if (url.hostname === 'cinema.albox.co' && url.pathname === '/api/v4/shows/episodes/player/adapter-episode-1') {
       payload = { videos: [
         { url: 'https://cdn.example/adapter-720.mp4', quality: '720p' },
-        { url: 'https://cdn.example/adapter-1080.mp4', quality: '1080p' }
+        {
+          url: 'https://cdn.example/adapter-1080.mp4',
+          quality: '1080p',
+          source: 'WEB-DL',
+          codec: 'x264',
+          audio: 'DDP',
+          channels: '5.1',
+          hdr: 'HDR10',
+          filename: 'Adapter.Integration.Movie.2020.1080p.WEB-DL.x264.DDP5.1.mkv',
+          sizeBytes: 7890000000
+        }
       ] };
     } else {
       throw new Error('Unexpected mocked request: ' + url.href);
@@ -44,11 +54,19 @@ test('CinemaBox provider adapter preserves Nuvio stream contract', async () => {
     assert.equal(streams.length, 2);
     assert.deepEqual(streams.map(stream => stream.quality), ['1080p', '720p']);
     streams.forEach(stream => {
-      assert.deepEqual(Object.keys(stream).sort(), ['name', 'quality', 'title', 'url']);
-      assert.equal(stream.name, 'CinemaBox (Adapter Integration Movie)');
-      assert.equal(stream.title, stream.name);
+      assert.match(stream.name, /^CinemaBox \\(Adapter Integration Movie\\)$/);
+      assert.match(stream.title, /Adapter Integration Movie/);
       assert.match(stream.url, /^https:\/\//);
     });
+    const detailed = streams.find(stream => stream.quality === '1080p');
+    assert.match(detailed.title, /1080p.*WEB-DL.*x264.*HDR10.*DDP.*5\.1/);
+    assert.match(detailed.description, /WEB-DL.*x264.*HDR10.*DDP.*5\.1/);
+    assert.deepEqual(detailed.behaviorHints, {
+      filename: 'Adapter.Integration.Movie.2020.1080p.WEB-DL.x264.DDP5.1.mkv',
+      videoSize: 7890000000
+    });
+    const basic = streams.find(stream => stream.quality === '720p');
+    assert.equal(basic.behaviorHints, undefined);
     assert.ok(calls.some(path => path.endsWith('/api/v4/search')));
     assert.ok(calls.some(path => path.endsWith('/api/v4/shows/episodes/player/adapter-episode-1')));
   } finally {
