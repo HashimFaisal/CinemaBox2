@@ -80,3 +80,52 @@ test('simulator: measures the real cold movie-open path and all three qualities'
     }),
   );
 });
+
+
+test('simulator: verified metadata id removes the xref round trip', async (t) => {
+  const phaseLatency = { details: 110, player: 120 };
+  const calls = [];
+  const sandbox = {
+    URL, setTimeout, clearTimeout, Date,
+    module: { exports: {} },
+    console: { log() {}, error() {} },
+    fetch: async (input) => {
+      const url = String(input);
+      const phase = url.includes('/shows/shows/dynamic/') ? 'details'
+        : url.includes('/shows/episodes/player/') ? 'player'
+        : 'other';
+      const startedAt = performance.now();
+      calls.push({ phase, url, startedAt });
+      await delay(phaseLatency[phase] || 0);
+      if (phase === 'details') return response(200, {
+        post_info: { id: 3413, type: 'MOVIE', title: 'Avengers: Endgame', episode_id: 777 },
+      });
+      if (phase === 'player') return response(200, { videos: VIDEOS });
+      return response(404, {});
+    },
+  };
+
+  vm.runInNewContext(source, sandbox, { filename: 'index.js' });
+  const startedAt = performance.now();
+  const streams = await sandbox.module.exports.getStreams({
+    tmdbId: 'tt4154796',
+    mediaType: 'movie',
+    meta: { name: 'Avengers: Endgame', cinemaboxId: 'cbx_3413' },
+  });
+  const elapsedMs = performance.now() - startedAt;
+
+  assert.deepEqual(Array.from(streams, (stream) => stream.quality), ['1080p', '720p', '480p']);
+  assert.deepEqual(calls.map((call) => call.phase), ['details', 'player']);
+  assert.ok(!calls.some((call) => call.url.includes('/_cbx/xref/')));
+
+  t.diagnostic(
+    'CBX synthetic warm-metadata benchmark: ' +
+    JSON.stringify({
+      elapsedMs: Math.round(elapsedMs),
+      phaseLatencyMs: phaseLatency,
+      observedOrder: calls.map((call) => call.phase),
+      qualities: Array.from(streams, (stream) => stream.quality),
+      savedRoundTripMs: 80,
+    }),
+  );
+});
