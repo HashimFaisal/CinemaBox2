@@ -2138,7 +2138,8 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
     // A namespaced TMDB id identifies the active catalog. Do not query the
     // CinemaBox-only cross-reference for TMDB catalog items; resolve TMDB
     // metadata and let the CinemaBox stream engine search by title instead.
-    var isExplicitTmdbCatalogId = /^tmdb:/i.test(incomingId);
+    var isExplicitTmdbCatalogId = /^tmdb:/i.test(incomingId) ||
+      (args.tmdbId != null && /^\d+$/.test(String(args.tmdbId).trim()));
     var rawId = normalizeIncomingCatalogId(incomingId);
     // Error-level marker makes plugin invocation distinguishable from player-only logs.
     console.error('[CINEMABOX RUNTIME]', JSON.stringify({
@@ -2256,27 +2257,41 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
         return run(rawId, meta);
       });
     }
-    // Use metadata already supplied by Nuvio when TMDB authentication is unavailable.
-    if (suppliedMeta) return run(null, suppliedMeta);
-    // CinemaBox Library ids need no external metadata.
+    // CinemaBox ids are authoritative and must never be sent to TMDB.
     if (/^cbx_\d+$/i.test(rawId)) return run(null, null);
-    var tmdbStart = Date.now();
-    ensureBudget(deadline, 'TMDB metadata');
-    return getTmdbMetadata(rawId, rawType, deadline).then(function (resolved) {
-      console.log('[TIMING] TMDB metadata:', Date.now() - tmdbStart, 'ms');
-      return run(resolved.imdbId, resolved.meta);
-    }).catch(function (error) {
-      var message = String(error && error.message || error);
-      var code = /time budget exceeded/i.test(message) ? 'TIME_BUDGET_EXCEEDED' :
-        (/HTTP (401|403)\b/.test(message) ? 'UPSTREAM_AUTH_ERROR' :
-        (/HTTP 429\b/.test(message) ? 'UPSTREAM_RATE_LIMIT' :
-        (/HTTP 5\d\d\b/.test(message) ? 'UPSTREAM_SERVER_ERROR' :
-        (/HTTP 4\d\d\b/.test(message) ? 'UPSTREAM_CLIENT_ERROR' :
-        (/network|fetch failed|timeout|timed out|ECONN|ENOTFOUND|EAI_AGAIN/i.test(message) ? 'NETWORK_ERROR' :
-        (/Invalid JSON/i.test(message) ? 'INVALID_UPSTREAM_JSON' : 'UNEXPECTED_ERROR'))))));
-      diagnostic('tmdb_metadata', code, rawType, rawId, error);
-      return [];
-    });
+
+    // TMDB ids are stable across catalogs. Prefer TMDB's canonical title over
+    // localized/abbreviated catalog metadata, then fall back to that metadata
+    // only if TMDB cannot be reached.
+    if (/^\d+$/.test(rawId)) {
+      var tmdbStart = Date.now();
+      ensureBudget(deadline, 'TMDB metadata');
+      return getTmdbMetadata(rawId, rawType, deadline).then(function (resolved) {
+        console.log('[TIMING] TMDB metadata:', Date.now() - tmdbStart, 'ms');
+        return run(resolved.imdbId, resolved.meta);
+      }).catch(function (error) {
+        if (suppliedMeta) {
+          console.log('[TMDB METADATA FALLBACK]', 'source: catalog-meta',
+            'reason:', String(error && error.message || error).slice(0, 180));
+          return run(null, suppliedMeta);
+        }
+        var message = String(error && error.message || error);
+        var code = /time budget exceeded/i.test(message) ? 'TIME_BUDGET_EXCEEDED' :
+          (/HTTP (401|403)\b/.test(message) ? 'UPSTREAM_AUTH_ERROR' :
+          (/HTTP 429\b/.test(message) ? 'UPSTREAM_RATE_LIMIT' :
+          (/HTTP 5\d\d\b/.test(message) ? 'UPSTREAM_SERVER_ERROR' :
+          (/HTTP 4\d\d\b/.test(message) ? 'UPSTREAM_CLIENT_ERROR' :
+          (/network|fetch failed|timeout|timed out|ECONN|ENOTFOUND|EAI_AGAIN/i.test(message) ? 'NETWORK_ERROR' :
+          (/Invalid JSON/i.test(message) ? 'INVALID_UPSTREAM_JSON' : 'UNEXPECTED_ERROR'))))));
+        diagnostic('tmdb_metadata', code, rawType, rawId, error);
+        return [];
+      });
+    }
+
+    // Non-TMDB catalog ids may still provide usable title metadata.
+    if (suppliedMeta) return run(null, suppliedMeta);
+    diagnostic('input', 'UNSUPPORTED_ID', oldType, rawId);
+    return [];
     }
   }).catch(function (error) {
     diagnostic('entry', 'UNEXPECTED_ERROR', 'unknown', 'unknown', error);
