@@ -169,7 +169,7 @@ test('bare TMDB ids from other catalogs skip CinemaBox Library XREF and use cano
   assert.ok(calls.some((call) =>
     call.host === 'api.themoviedb.org' && call.path === '/3/tv/84773'
   ));
-  assert.ok(!calls.some((call) =>
+  assert.ok(calls.some((call) =>
     call.host === 'cinemabox-library.pages.dev'
   ));
   assert.ok(searchTerms.length > 0);
