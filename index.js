@@ -55,6 +55,7 @@ var createProviderEngine = (function () {
     };
     if (stream.language) output.language = String(stream.language);
     if (stream.type) output.type = String(stream.type).toLowerCase();
+    if (stream.headers && typeof stream.headers === 'object') output.headers = Object.assign({}, stream.headers);
     if (stream.behaviorHints && typeof stream.behaviorHints === 'object') output.behaviorHints = stream.behaviorHints;
     if (Array.isArray(stream.subtitles) && stream.subtitles.length) output.subtitles = stream.subtitles.slice();
       if (Number.isFinite(Number(stream.sizeBytes)) && Number(stream.sizeBytes) > 0) output.sizeBytes = Number(stream.sizeBytes);
@@ -1921,8 +1922,26 @@ function createPenguPlayProvider(options) {
         }
         if (item.behaviorHints && typeof item.behaviorHints === 'object') {
           stream.behaviorHints = item.behaviorHints;
+          // Nuvio's local plugin contract reads playback headers from the
+          // top-level headers field, not Stremio's behaviorHints.proxyHeaders.
+          const requestHeaders = item.behaviorHints.proxyHeaders && item.behaviorHints.proxyHeaders.request;
+          if (requestHeaders && typeof requestHeaders === 'object' && !Array.isArray(requestHeaders)) {
+            stream.headers = Object.assign({}, requestHeaders);
+          }
         }
-        if (Array.isArray(item.subtitles) && item.subtitles.length) stream.subtitles = item.subtitles;
+        if (Array.isArray(item.subtitles) && item.subtitles.length) {
+          stream.subtitles = item.subtitles.filter(function (subtitle) {
+            return subtitle && typeof subtitle.url === 'string' && subtitle.url;
+          }).map(function (subtitle) {
+            return {
+              id: subtitle.id,
+              url: subtitle.url,
+              language: String(subtitle.language || subtitle.lang || 'Unknown'),
+              name: subtitle.name || subtitle.label || subtitle.language || subtitle.lang || 'Subtitle',
+              headers: subtitle.headers && typeof subtitle.headers === 'object' ? subtitle.headers : undefined
+            };
+          });
+        }
         streams.push(stream);
       });
       PENGUPLAY_CACHE.set(cacheKey, { streams: streams, expiresAt: Date.now() + PENGUPLAY_CACHE_TTL_MS });
@@ -2098,6 +2117,7 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
             quality: stream.quality
           };
           if (stream.type) mappedStream.type = stream.type;
+          if (stream.headers && typeof stream.headers === 'object') mappedStream.headers = Object.assign({}, stream.headers);
           if (stream.behaviorHints) mappedStream.behaviorHints = stream.behaviorHints;
           if (stream.subtitles) mappedStream.subtitles = stream.subtitles;
           return mappedStream;
