@@ -1,0 +1,235 @@
+{
+  "filters": [
+    {
+      "id": "resolution-4k",
+      "groupId": "resolution",
+      "name": "4K",
+      "pattern": "(?i)\\b(4k|2160p|uhd)\\b",
+      "isEnabled": true,
+      "tagColor": "#6D28D9",
+      "tagStyle": "filled",
+      "textColor": "#FFFFFF",
+      "borderColor": "#6D28D9"
+    },
+    {
+      "id": "resolution-1080p",
+      "groupId": "resolution",
+      "name": "1080p",
+      "pattern": "(?i)\\b(1080p|fhd)\\b",
+      "isEnabled": true,
+      "tagColor": "#2563EB",
+      "tagStyle": "filled",
+      "textColor": "#FFFFFF",
+      "borderColor": "#2563EB"
+    },
+    {
+      "id": "resolution-720p",
+      "groupId": "resolution",
+      "name": "720p",
+      "pattern": "(?i)\\b720p\\b",
+      "isEnabled": true,
+      "tagColor": "#2563EB",
+      "tagStyle": "filled",
+      "textColor": "#FFFFFF",
+      "borderColor": "#2563EB"
+    },
+    {
+      "id": "source-webdl",
+      "groupId": "source",
+      "name": "WEB-DL",
+      "pattern": "(?i)\\b(web[ ._-]?dl|webdl)\\b",
+      "isEnabled": true,
+      "tagColor": "#0F766E",
+      "tagStyle": "filled",
+      "textColor": "#FFFFFF",
+      "borderColor": "#0F766E"
+    },
+    {
+      "id": "source-webrip",
+      "groupId": "source",
+      "name": "WEBRip",
+      "pattern": "(?i)\\b(web[ ._-]?rip|webrip)\\b",
+      "isEnabled": true,
+      "tagColor": "#0F766E",
+      "tagStyle": "filled",
+      "textColor": "#FFFFFF",
+      "borderColor": "#0F766E"
+    },
+    {
+      "id": "hdr10",
+      "groupId": "video",
+      "name": "HDR10",
+      "pattern": "(?i)\\bhdr10\\b",
+      "isEnabled": true,
+      "tagColor": "#7C3AED",
+      "tagStyle": "filled",
+      "textColor": "#FFFFFF",
+      "borderColor": "#7C3AED"
+    },
+    {
+      "id": "hdr",
+      "groupId": "video",
+      "name": "HDR",
+      "pattern": "(?i)\\bhdr\\b",
+      "isEnabled": true,
+      "tagColor": "#7C3AED",
+      "tagStyle": "filled",
+      "textColor": "#FFFFFF",
+      "borderColor": "#7C3AED"
+    },
+    {
+      "id": "dolby-vision",
+      "groupId": "video",
+      "name": "Dolby Vision",
+      "pattern": "(?i)\\b(dolby[ ._-]?vision|dovi)\\b",
+      "isEnabled": true,
+      "tagColor": "#7C3AED",
+      "tagStyle": "filled",
+      "textColor": "#FFFFFF",
+      "borderColor": "#7C3AED"
+    },
+    {
+      "id": "hevc",
+      "groupId": "codec",
+      "name": "HEVC",
+      "pattern": "(?i)\\b(hevc|h[ ._-]?265|x265)\\b",
+      "isEnabled": true,
+      "tagColor": "#1D4ED8",
+      "tagStyle": "filled",
+      "textColor": "#FFFFFF",
+      "borderColor": "#1D4ED8"
+    },
+    {
+      "id": "avc",
+      "groupId": "codec",
+      "name": "AVC",
+      "pattern": "(?i)\\b(avc|h[ ._-]?264|x264)\\b",
+      "isEnabled": true,
+      "tagColor": "#1D4ED8",
+      "tagStyle": "filled",
+      "textColor": "#FFFFFF",
+      "borderColor": "#1D4ED8"
+    },
+    {
+      "id": "dolby-atmos",
+      "groupId": "audio",
+      "name": "Atmos",
+      "pattern": "(?i)\\b(atmos|dolby[ ._-]?atmos)\\b",
+      "isEnabled": true,
+      "tagColor": "#B45309",
+      "tagStyle": "filled",
+      "textColor": "#FFFFFF",
+      "borderColor": "#B45309"
+    },
+    {
+      "id": "ddp",
+      "groupId": "audio",
+      "name": "DD+",
+      "pattern": "(?i)\\b(ddp|dd\\+|e-?ac-?3)\\b",
+      "isEnabled": true,
+      "tagColor": "#B45309",
+      "tagStyle": "filled",
+      "textColor": "#FFFFFF",
+      "borderColor": "#B45309"
+    },
+    {
+      "id": "truehd",
+      "groupId": "audio",
+      "name": "TrueHD",
+      "pattern": "(?i)\\b(truehd|true[ ._-]?hd)\\b",
+      "isEnabled": true,
+      "tagColor": "#B45309",
+      "tagStyle": "filled",
+      "textColor": "#FFFFFF",
+      "borderColor": "#B45309"
+    },
+    {
+      "id": "surround-51",
+      "groupId": "channels",
+      "name": "5.1",
+      "pattern": "(?i)\\b5[ ._-]?1\\b",
+      "isEnabled": true,
+      "tagColor": "#475569",
+      "tagStyle": "filled",
+      "textColor": "#FFFFFF",
+      "borderColor": "#475569"
+    },
+    {
+      "id": "surround-71",
+      "groupId": "channels",
+      "name": "7.1",
+      "pattern": "(?i)\\b7[ ._-]?1\\b",
+      "isEnabled": true,
+      "tagColor": "#475569",
+      "tagStyle": "filled",
+      "textColor": "#FFFFFF",
+      "borderColor": "#475569"
+    },
+    {
+      "id": "language-en",
+      "groupId": "language",
+      "name": "EN",
+      "pattern": "(?i)\\b(eng|en)\\b",
+      "isEnabled": true,
+      "tagColor": "#047857",
+      "tagStyle": "filled",
+      "textColor": "#FFFFFF",
+      "borderColor": "#047857"
+    },
+    {
+      "id": "language-ar",
+      "groupId": "language",
+      "name": "AR",
+      "pattern": "(?i)\\b(ara|ar)\\b",
+      "isEnabled": true,
+      "tagColor": "#047857",
+      "tagStyle": "filled",
+      "textColor": "#FFFFFF",
+      "borderColor": "#047857"
+    }
+  ],
+  "groups": [
+    {
+      "id": "resolution",
+      "name": "Resolution",
+      "color": "#2563EB",
+      "isExpanded": true
+    },
+    {
+      "id": "source",
+      "name": "Source",
+      "color": "#0F766E",
+      "isExpanded": true
+    },
+    {
+      "id": "video",
+      "name": "Video HDR",
+      "color": "#7C3AED",
+      "isExpanded": true
+    },
+    {
+      "id": "codec",
+      "name": "Video codec",
+      "color": "#1D4ED8",
+      "isExpanded": true
+    },
+    {
+      "id": "audio",
+      "name": "Audio",
+      "color": "#B45309",
+      "isExpanded": true
+    },
+    {
+      "id": "channels",
+      "name": "Audio channels",
+      "color": "#475569",
+      "isExpanded": true
+    },
+    {
+      "id": "language",
+      "name": "Language",
+      "color": "#047857",
+      "isExpanded": true
+    }
+  ]
+}
