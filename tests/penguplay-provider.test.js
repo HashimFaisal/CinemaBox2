@@ -138,3 +138,36 @@ test('PenguPlay skips series requests when the Nuvio episode has not been select
   assert.deepEqual(result.streams, []);
   assert.equal(result.calls.some(function (call) { return call.url.includes('/stream/series/'); }), false);
 });
+
+
+test('PenguPlay results return when the CinemaBox API stalls past its provider deadline', async function () {
+  const startedAt = Date.now();
+  const result = await runPlugin(function (url, options) {
+    if (/^https:\/\/(?:cinema|pucinema)\.albox\.co\/api\/v4\/search\?/.test(url)) {
+      return new Promise(function (_, reject) {
+        const signal = options && options.signal;
+        if (!signal) return reject(new Error('CinemaBox request did not receive an AbortSignal'));
+        if (signal.aborted) return reject(new Error('CinemaBox request was already aborted'));
+        signal.addEventListener('abort', function () {
+          reject(new Error('CinemaBox request aborted at provider deadline'));
+        }, { once: true });
+      });
+    }
+    if (/\/stream\/movie\//.test(url)) {
+      return response({ streams: [{
+        name: 'PenguPlay 4K',
+        description: 'Test movie 2160p',
+        url: 'https://pengu.uk/play/fast-result?sig=test'
+      }] });
+    }
+    throw new Error('Unexpected URL: ' + url);
+  }, {
+    tmdbId: MOVIE_ID,
+    mediaType: 'movie',
+    meta: { name: 'Inception', original_name: 'Inception', year: '2010' }
+  });
+
+  assert.equal(result.streams.length, 1);
+  assert.equal(result.streams[0].providerId, 'penguplay');
+  assert.ok(Date.now() - startedAt < 10000, 'slow CinemaBox must not hold the result for the global 45s budget');
+});
