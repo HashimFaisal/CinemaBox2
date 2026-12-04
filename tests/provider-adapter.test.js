@@ -29,6 +29,7 @@ test('CinemaBox provider adapter preserves Nuvio stream contract', async () => {
           codec: 'x264',
           audio: 'DDP',
           channels: '5.1',
+          language: 'English',
           hdr: 'HDR10',
           filename: 'Adapter.Integration.Movie.2020.1080p.WEB-DL.x264.DDP5.1.mkv',
           sizeBytes: 7890000000
@@ -55,11 +56,12 @@ test('CinemaBox provider adapter preserves Nuvio stream contract', async () => {
     assert.deepEqual(streams.map(stream => stream.quality), ['1080p', '720p']);
     streams.forEach(stream => {
       assert.equal(stream.name, 'CinemaBox (Adapter Integration Movie)');
-      assert.equal(stream.title, stream.name);
+      assert.ok(stream.title.startsWith(stream.name));
       assert.match(stream.url, /^https:\/\//);
     });
     const detailed = streams.find(stream => stream.quality === '1080p');
-    assert.match(detailed.description, /WEB-DL.*x264.*HDR10.*DDP.*5\.1/);
+    assert.match(detailed.description, /WEB-DL.*x264.*HDR10.*DDP.*5\.1.*English/);
+    assert.match(detailed.title, /1080p.*WEB-DL.*x264.*HDR10.*DDP.*5\.1.*English/);
     assert.deepEqual(detailed.behaviorHints, {
       filename: 'Adapter.Integration.Movie.2020.1080p.WEB-DL.x264.DDP5.1.mkv',
       videoSize: 7890000000
