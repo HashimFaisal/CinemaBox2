@@ -1545,6 +1545,9 @@ function inspectMp4Stream(video) {
       while (MP4_META_CACHE.size > MP4_META_CACHE_MAX) MP4_META_CACHE.delete(MP4_META_CACHE.keys().next().value);
     }
     return metadata;
+  }).catch(function () {
+    // Metadata probing must never make an otherwise valid stream disappear.
+    return null;
   });
 }
 
