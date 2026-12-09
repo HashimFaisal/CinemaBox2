@@ -14,7 +14,7 @@ function load(fetchImpl) {
   return sandbox.module.exports.__test;
 }
 
-const json = (body, status = 200) => Promise.resolve({ ok: status === 200, status, json: () => Promise.resolve(body) });
+const json = (body, status = 200) => Promise.resolve({ ok: status === 200, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 
 test('universal ids map to the library xref endpoints', () => {
   const api = load(() => json({}));
@@ -104,4 +104,41 @@ test('prefixed tmdb: ids still query TMDB with the bare number after a library m
   const calls = await runEntry({ tmdbId: 'tmdb:1396', mediaType: 'tv', season: 1, episode: 1 }, () => null);
   assert.ok(calls.some((u) => u.endsWith('/_cbx/xref/tmdb/tv/1396.json')));
   assert.ok(calls.some((u) => /themoviedb\.org\/3\/tv\/1396\?/.test(u)), 'TMDB receives the numeric id');
+});
+
+test('xref season ids open a season CinemaBox hides outside Iraq', async () => {
+  const urls = [];
+  const sandbox = { URL, setTimeout, clearTimeout, module: { exports: {} }, console: { log() {}, error() {} },
+    fetch: (url) => {
+      urls.push(url);
+      if (url.includes('/_cbx/xref/')) return json({ cbx: 17412, id: 'cbx_17412', type: 'series', seasons: [5449, 7001, 9002] });
+      const m = url.match(/season_id=(\d+)/);
+      const season = { 5449: 1, 7001: 2, 9002: 3 }[m && m[1]];
+      if (season) return json({ post_info: { current_season_id: Number(m[1]), season_number: season }, sections: [] });
+      return json({});
+    } };
+  vm.runInNewContext(source + '\nmodule.exports.__test = { resolveLibraryId, findLibrarySeasonId, librarySeasonsByShow, librarySeasonsReported };', sandbox, { filename: 'index.js' });
+  const api = sandbox.module.exports.__test;
+  assert.equal(await api.resolveLibraryId(['tt4574334'], 'series', Date.now() + 30000), 'cbx_17412');
+  assert.deepEqual(Array.from(api.librarySeasonsByShow[17412]), [5449, 7001, 9002]);
+  assert.equal(await api.findLibrarySeasonId(17412, 3, 5449, Date.now() + 30000), 9002);
+  assert.equal(await api.findLibrarySeasonId(17412, 7, 5449, Date.now() + 30000), null);
+});
+
+test('a CinemaBox Library id loads the season list only when a season is hidden', async () => {
+  const urls = [];
+  const sandbox = { URL, setTimeout, clearTimeout, module: { exports: {} }, console: { log() {}, error() {} },
+    fetch: (url) => {
+      urls.push(url);
+      if (url.includes('/_cbx/xref/cbx/17412.json')) return json({ cbx: 17412, id: 'cbx_17412', type: 'series', seasons: [5449, 9002] });
+      const m = url.match(/season_id=(\d+)/);
+      const season = { 5449: 1, 9002: 3 }[m && m[1]];
+      if (season) return json({ post_info: { current_season_id: Number(m[1]), season_number: season }, sections: [] });
+      return json({});
+    } };
+  vm.runInNewContext(source + '\nmodule.exports.__test = { findLibrarySeasonId };', sandbox, { filename: 'index.js' });
+  const api = sandbox.module.exports.__test;
+  assert.equal(await api.findLibrarySeasonId(17412, 3, 5449, Date.now() + 30000), 9002);
+  assert.equal(await api.findLibrarySeasonId(17412, 3, 5449, Date.now() + 30000), 9002);
+  assert.equal(urls.filter((u) => u.includes('/_cbx/xref/cbx/')).length, 1, 'list asked once');
 });
