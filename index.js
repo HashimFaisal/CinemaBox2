@@ -706,6 +706,7 @@ function normalizeTitle(value) {
     .replace(/ى/g, 'ي')
     .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
     .replace(/&/g, ' and ')
+    .replace(/['\u2019`]/g, '')
     .replace(/[^a-z0-9\u0600-\u06ff]+/g, ' ')
     .trim()
     .replace(/\s+/g, ' ');
@@ -719,9 +720,19 @@ function significantWords(normalized) {
   return new Set(kept.length ? kept : all);
 }
 
+// CinemaBox labels some uploads "مترجم" (subtitled) or "مدبلج" (dubbed);
+// these tags are not part of the title.
+function stripReleaseTags(normalized) {
+  return normalized.replace(/(^| )(مترجم|مترجمه|مدبلج|مدبلجه)(?= |$)/g, ' ').trim().replace(/\s+/g, ' ');
+}
+
+function isDubbedTitle(value) {
+  return /(^| )(مدبلج|مدبلجه)( |$)/.test(normalizeTitle(value));
+}
+
 function titleScore(a, b) {
-  var x = normalizeTitle(a);
-  var y = normalizeTitle(b);
+  var x = stripReleaseTags(normalizeTitle(a));
+  var y = stripReleaseTags(normalizeTitle(b));
   if (!x || !y) return 0;
   if (x === y) return 1;
 
@@ -890,7 +901,12 @@ function searchCinemaBox(title, type, year, deadline) {
         if (year && resultYear && resultYear !== '1900') {
           if (year === resultYear) score += 0.1;
           else score -= 0.1;
+          // A fuzzy movie title years apart is a different film
+          // (e.g. "Christmas Vacation" 1989 vs "Vacation" 1983).
+          if (type === 'movie' && rawTitleScore < 1 && Math.abs(Number(year) - Number(resultYear)) > 1) score = 0;
         }
+        // Prefer the original-audio upload over a dubbed copy of the same title.
+        if (isDubbedTitle(item.title) && !isDubbedTitle(title)) score -= 0.01;
         ranked.push({ item: item, score: score, titleScore: rawTitleScore, resultYear: resultYear });
       });
       ranked.sort(function (a, b) {
@@ -1456,13 +1472,32 @@ function fetchStreams(type, id, suppliedMeta, deadline, throwOnError) {
     failureStage = 'search';
     ensureBudget(deadline, 'primary title search');
     console.log('[FETCH TRACE] search-start', 'at:', Date.now());
+    function searchAlternates(found) {
+      if (found) return found;
+      var tried = [meta.name, meta.original_name].map(normalizeTitle);
+      function untried(value) {
+        return value && tried.indexOf(normalizeTitle(value)) === -1 ? value : '';
+      }
+      var extra = untried(meta.arabic_name);
+      var pending = extra || !external.imdbId ? Promise.resolve(meta)
+        : getTmdbTitlesForImdb(external.imdbId, type, deadline);
+      return pending.then(function (more) {
+        var arabic = untried(more && more.arabic_name);
+        var original = untried(more && more.original_name);
+        if (!arabic && !original) return null;
+        console.log('[SEARCH ALTERNATE TITLES]', arabic || '-', original || '-');
+        ensureBudget(deadline, 'alternate title search');
+        return searchCinemaBoxTitles(arabic || original, arabic && original ? original : null, type, year, deadline);
+      });
+    }
+
     return searchCinemaBoxTitles(
       meta.name || meta.original_name,
       meta.original_name,
       type,
       year,
       deadline
-    ).then(function (found) {
+    ).then(searchAlternates).then(function (found) {
       console.log('[FETCH TRACE] search-finish', 'elapsedMs:', Date.now() - stageStart, 'found:', Boolean(found));
       console.log('[TIMING] search:', Date.now() - stageStart, 'ms');
       stageStart = Date.now();
@@ -2045,6 +2080,40 @@ var cinemaBoxProviderEngine = createProviderEngine({
   cooldownMs: 10000
 });
 
+// CinemaBox names many foreign titles (Turkish, Asian, Indian…) in Arabic,
+// while global catalogs send the English or original title. TMDB's Arabic
+// translation bridges that gap; it comes with the same request.
+function tmdbArabicTitle(data) {
+  var list = data && data.translations && Array.isArray(data.translations.translations)
+    ? data.translations.translations : [];
+  for (var i = 0; i < list.length; i++) {
+    var entry = list[i];
+    if (!entry || entry.iso_639_1 !== 'ar' || !entry.data) continue;
+    var value = String(entry.data.title || entry.data.name || '').trim();
+    if (value) return value;
+  }
+  return '';
+}
+
+// IMDb ids from Cinemeta-based catalogs carry English titles only. When that
+// search misses, ask TMDB (Nuvio's key) for the Arabic and original titles.
+function getTmdbTitlesForImdb(imdbId, type, deadline) {
+  var key = typeof TMDB_API_KEY !== 'undefined' ? TMDB_API_KEY : '';
+  if (!key || !/^tt\d+$/i.test(String(imdbId || ''))) return Promise.resolve(null);
+  var url = 'https://api.themoviedb.org/3/find/' + encodeURIComponent(imdbId) +
+    '?external_source=imdb_id&api_key=' + encodeURIComponent(key);
+  return cached('tmdb-find-' + imdbId, function () {
+    return requestWithRetry(url, deadline, 0).then(function (found) {
+      var list = found && (type === 'movie' ? found.movie_results : found.tv_results);
+      var hit = Array.isArray(list) && list[0];
+      if (!hit || !hit.id) return null;
+      return getTmdbMetadata(hit.id, type === 'movie' ? 'movie' : 'tv', deadline).then(function (resolved) {
+        return resolved && resolved.meta;
+      });
+    });
+  }, METADATA_CACHE_TTL_MS).catch(function () { return null; });
+}
+
 function getTmdbMetadata(tmdbId, mediaType, deadline) {
   var kind = (String(mediaType).toLowerCase() === 'tv' || String(mediaType).toLowerCase() === 'series') ? 'tv' : 'movie';
   var key = typeof TMDB_API_KEY !== 'undefined' ? TMDB_API_KEY : '';
@@ -2052,12 +2121,13 @@ function getTmdbMetadata(tmdbId, mediaType, deadline) {
 
   var url = 'https://api.themoviedb.org/3/' + kind + '/' +
     encodeURIComponent(String(tmdbId)) + '?api_key=' + encodeURIComponent(key) +
-    '&append_to_response=external_ids';
+    '&append_to_response=external_ids,translations';
 
   return cached('tmdb-meta-' + kind + '-' + tmdbId, function () {
     return requestWithRetry(url, deadline, 1).then(function (data) {
       var name = data && (data.title || data.name);
       if (!name) throw new Error('TMDB metadata is incomplete for ' + tmdbId);
+      var arabicName = tmdbArabicTitle(data);
 
       var imdbId = data.imdb_id || (data.external_ids && data.external_ids.imdb_id);
       if (imdbId) {
@@ -2066,6 +2136,7 @@ function getTmdbMetadata(tmdbId, mediaType, deadline) {
           meta: {
             name: name,
             original_name: data.original_title || data.original_name || name,
+            arabic_name: arabicName,
             year: data.release_date || data.first_air_date || ''
           }
         };
@@ -2083,6 +2154,7 @@ function getTmdbMetadata(tmdbId, mediaType, deadline) {
           meta: {
             name: name,
             original_name: data.original_title || data.original_name || name,
+            arabic_name: arabicName,
             year: data.release_date || data.first_air_date || '',
             tmdbId: String(tmdbId),
             mediaType: kind
