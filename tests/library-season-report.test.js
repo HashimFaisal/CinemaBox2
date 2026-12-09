@@ -50,9 +50,10 @@ test('no report for single-season lists and report failures are ignored', async 
 test('Original Catalog still receives season IDs when CinemaBox Library already knows them', async () => {
   const urls = [];
   const sandbox = { URL, module: { exports: {} }, fetch: (url) => { urls.push(url); return Promise.resolve({ ok: true }); }, console: { log() {}, error() {} } };
-  vm.runInNewContext(source + '\nmodule.exports.__test = { reportLibrarySeasons, librarySeasonsByShow };', sandbox, { filename: 'index.js' });
+  vm.runInNewContext(source + '\nmodule.exports.__test = { reportLibrarySeasons, librarySeasonsByShow, librarySeasonsReported };', sandbox, { filename: 'index.js' });
   const api = sandbox.module.exports.__test;
   api.librarySeasonsByShow[23823] = [12309, 20101, 23001];
+  api.librarySeasonsReported[23823] = true;
   api.reportLibrarySeasons(23823, details);
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(urls, [
@@ -61,7 +62,7 @@ test('Original Catalog still receives season IDs when CinemaBox Library already 
 
   const secondUrls = [];
   const secondSandbox = { URL, module: { exports: {} }, fetch: (url) => { secondUrls.push(url); return Promise.resolve({ ok: true }); }, console: { log() {}, error() {} } };
-  vm.runInNewContext(source + '\nmodule.exports.__test = { reportLibrarySeasons, librarySeasonsByShow };', secondSandbox, { filename: 'index.js' });
+  vm.runInNewContext(source + '\nmodule.exports.__test = { reportLibrarySeasons, librarySeasonsByShow, librarySeasonsReported };', secondSandbox, { filename: 'index.js' });
   const secondApi = secondSandbox.module.exports.__test;
   secondApi.librarySeasonsByShow[23823] = [12309, 20101];
   secondApi.reportLibrarySeasons(23823, details);
@@ -70,4 +71,16 @@ test('Original Catalog still receives season IDs when CinemaBox Library already 
     'https://original-catalog.hashimxcxc.workers.dev/_oc/report/23823/12309,20101,23001.json',
     'https://cinemabox-library.pages.dev/_cbx/report/23823/12309,20101,23001.json'
   ], 'the original catalog always receives reports, and Library receives new IDs');
+});
+
+test('a probed (unreported) library season list does not skip the Library report', async () => {
+  const urls = [];
+  const sandbox = { URL, module: { exports: {} }, fetch: (url) => { urls.push(url); return Promise.resolve({ ok: true }); }, console: { log() {}, error() {} } };
+  vm.runInNewContext(source + '\nmodule.exports.__test = { reportLibrarySeasons, librarySeasonsByShow, librarySeasonsReported };', sandbox, { filename: 'index.js' });
+  const api = sandbox.module.exports.__test;
+  api.librarySeasonsByShow[23823] = [12309, 20101, 23001];
+  api.librarySeasonsReported[23823] = false;
+  api.reportLibrarySeasons(23823, details);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(urls.includes('https://cinemabox-library.pages.dev/_cbx/report/23823/12309,20101,23001.json'));
 });

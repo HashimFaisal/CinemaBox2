@@ -280,6 +280,8 @@ function seasonCardIds(details) {
 // Season ids CinemaBox Library already knows, by CinemaBox show id (sent with
 // the library xref answer).
 var librarySeasonsByShow = Object.create(null);
+// Shows whose library season list came from an Iraqi report (complete).
+var librarySeasonsReported = Object.create(null);
 // Season lists read during a lookup, sent once the streams are ready.
 var seasonReportsByDeadline = Object.create(null);
 
@@ -307,7 +309,7 @@ function reportLibrarySeasons(showId, details, deadline) {
 function sendSeasonReport(show, ids) {
   if (typeof fetch !== 'function') return;
   var known = librarySeasonsByShow[show];
-  var libraryKnowsAll = Array.isArray(known) && ids.every(function (id) { return known.indexOf(id) !== -1; });
+  var libraryKnowsAll = librarySeasonsReported[show] === true && Array.isArray(known) && ids.every(function (id) { return known.indexOf(id) !== -1; });
   var key = show + ':' + ids.join(',');
   if (reportedSeasonLists[key]) return;
   reportedSeasonLists[key] = true;
@@ -363,6 +365,8 @@ function resolveLibraryId(ids, type, deadline) {
         var id = body && /^cbx_\d+$/.test(String(body.id || '')) && body.type === type ? body.id : null;
         if (id && Array.isArray(body.seasons)) {
           librarySeasonsByShow[Number(id.slice(4))] = body.seasons.map(Number).filter(function (n) { return Number.isInteger(n) && n > 0; });
+          // Older library versions sent only reported lists, without the flag.
+          librarySeasonsReported[Number(id.slice(4))] = body.reported !== false;
         }
         libraryXrefCache[path] = id;
         return id;
@@ -1210,27 +1214,97 @@ function findEpisode(details, showId, seasonNumber, episodeNumber, deadline) {
       });
     });
   }
-  if (seasonId) {
+
+  function legacy() {
+    return findEpisodeFromLegacyDetails(details, showId, seasonNumber, episodeNumber, deadline);
+  }
+
+  function playSeason(id) {
     ensureBudget(deadline, 'season player');
-    return getSeasonPlayer(seasonId, deadline).then(function (payload) {
+    return getSeasonPlayer(id, deadline).then(function (payload) {
       var normalized = normalizeSeasonPlayerPayload(payload);
       if (normalized) {
-        console.log('[SEASON PLAYER]', 'seasonId:', seasonId,
+        console.log('[SEASON PLAYER]', 'seasonId:', id,
           'episodes:', normalized.sections[0].data.length);
         return findEpisodeFromSeasonDetails(normalized, seasonNumber, episodeNumber);
       }
-      console.log('[SEASON PLAYER FALLBACK]', 'reason: no-recognized-episodes', 'seasonId:', seasonId);
+      console.log('[SEASON PLAYER FALLBACK]', 'reason: no-recognized-episodes', 'seasonId:', id);
       return null;
     }).catch(function (error) {
-      console.log('[SEASON PLAYER FALLBACK]', 'seasonId:', seasonId,
+      console.log('[SEASON PLAYER FALLBACK]', 'seasonId:', id,
         'reason:', redactSensitive(error && error.message || error));
       return null;
     }).then(function (episodeId) {
-      if (episodeId) return episodeId;
-      return findEpisodeFromLegacyDetails(details, showId, seasonNumber, episodeNumber, deadline);
+      return episodeId || legacy();
     });
   }
-  return findEpisodeFromLegacyDetails(details, showId, seasonNumber, episodeNumber, deadline);
+
+  if (seasonId) return playSeason(seasonId);
+  // CinemaBox hides the season cards outside Iraqi networks (and sometimes
+  // omits them): use the season ids CinemaBox Library knows for this show.
+  return findLibrarySeasonId(showId, seasonNumber, postInfo.current_season_id, deadline).then(function (id) {
+    return id ? playSeason(id) : legacy();
+  });
+}
+
+// Season ids from the library cross-reference, verified one by one with
+// CinemaBox: /shows/dynamic/{show}?season_id={id} answers with that season's
+// number when the id belongs to the show.
+var LIBRARY_SEASON_PROBE_MAX = 40;
+// Season list of a show the plugin reached without an IMDb/TMDB xref (title
+// opened from CinemaBox Library itself, or found by name search). Asked only
+// when CinemaBox hides the wanted season, so normal plays cost nothing extra.
+function loadLibrarySeasons(showId, deadline) {
+  var show = Number(showId);
+  if (Array.isArray(librarySeasonsByShow[show])) return Promise.resolve(librarySeasonsByShow[show]);
+  if (!(show > 0) || typeof fetch !== 'function') return Promise.resolve(null);
+  var wait = Math.min(LIBRARY_XREF_TIMEOUT_MS, Math.max(0, (deadline || Infinity) - Date.now() - 2000));
+  if (!(wait > 0)) return Promise.resolve(null);
+  var timer = null;
+  var timeout = new Promise(function (resolve) {
+    if (typeof setTimeout === 'function') timer = setTimeout(function () { resolve(null); }, wait);
+  });
+  var load = new Promise(function (resolve) { resolve(fetch(LIBRARY_XREF_URL + 'cbx/' + show + '.json')); }).then(function (res) {
+    if (!res || !res.ok) return null;
+    return res.json().then(function (body) {
+      if (!body || !Array.isArray(body.seasons)) { librarySeasonsByShow[show] = []; return []; }
+      librarySeasonsByShow[show] = body.seasons.map(Number).filter(function (n) { return Number.isInteger(n) && n > 0; });
+      librarySeasonsReported[show] = body.reported === true;
+      return librarySeasonsByShow[show];
+    });
+  }).catch(function () { return null; });
+  return Promise.race([load, timeout]).then(function (list) {
+    if (timer !== null && typeof clearTimeout === 'function') clearTimeout(timer);
+    return list;
+  });
+}
+
+function findLibrarySeasonId(showId, seasonNumber, currentSeasonId, deadline) {
+  if (!Number.isInteger(seasonNumber)) return Promise.resolve(null);
+  return loadLibrarySeasons(showId, deadline).then(function () {
+    return probeLibrarySeasons(showId, seasonNumber, currentSeasonId, deadline);
+  });
+}
+
+function probeLibrarySeasons(showId, seasonNumber, currentSeasonId, deadline) {
+  var known = librarySeasonsByShow[Number(showId)];
+  if (!Array.isArray(known) || !known.length) return Promise.resolve(null);
+  var ids = known.filter(function (id) { return String(id) !== String(currentSeasonId || ''); })
+    .slice(0, LIBRARY_SEASON_PROBE_MAX);
+  if (!ids.length) return Promise.resolve(null);
+  try { ensureBudget(deadline, 'library seasons'); } catch (e) { return Promise.resolve(null); }
+  return Promise.all(ids.map(function (id) {
+    return getDetails(showId, id, deadline).then(function (sd) {
+      var info = sd && sd.post_info || {};
+      if (String(info.current_season_id) !== String(id)) return null;
+      var raw = info.season_number;
+      return raw != null && raw !== '' && Number(raw) === seasonNumber ? id : null;
+    }).catch(function () { return null; });
+  })).then(function (hits) {
+    var hit = hits.filter(Boolean)[0] || null;
+    console.log('[LIBRARY SEASONS]', 'show:', showId, 'season:', seasonNumber, 'checked:', ids.length, 'seasonId:', hit);
+    return hit;
+  });
 }
 
 function hasSeasonCard(details, seasonNumber) {
