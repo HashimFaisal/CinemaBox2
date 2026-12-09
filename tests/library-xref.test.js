@@ -1,8 +1,107 @@
 'use strict';
-const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const source=fs.readFileSync(path.join(__dirname,'..','index.js'),'utf8');
-const json=(body,status=200)=>({ok:status<400,status,json:async()=>body,text:async()=>JSON.stringify(body)});
-function load(fetchImpl){const calls=[];const sandbox={URL,AbortController,setTimeout,clearTimeout,module:{exports:{}},TMDB_API_KEY:'test-key',console:{log(){},error(){}},fetch:async input=>{const url=String(input);calls.push(url);return fetchImpl(url);}};vm.runInNewContext(source,sandbox,{filename:'index.js'});return {getStreams:sandbox.module.exports.getStreams,calls};}
-test('IMDb ids use title search instead of a private library XREF',async()=>{const {getStreams,calls}=load(url=>{if(url.includes('/api/v4/search?'))return json({results:[{id:123,type:'MOVIE',title:'The Matrix',year:'1999'}]});if(url.includes('/shows/shows/dynamic/123'))return json({post_info:{id:123,type:'MOVIE',title:'The Matrix',episode_id:777}});if(url.includes('/shows/episodes/player/777'))return json({videos:[{url:'https://cdn.example/matrix.mp4',quality:'1080p'}]});return json({},404);});const streams=await getStreams({id:'tt0133093',mediaType:'movie',meta:{name:'The Matrix',original_name:'The Matrix',year:'1999'}});assert.equal(streams.length,1);assert.ok(calls.some(u=>u.includes('/api/v4/search?')));assert.ok(!calls.some(u=>u.includes('/_cbx/')));});
-test('numeric TMDB ids resolve metadata then search CinemaBox',async()=>{const {getStreams,calls}=load(url=>{if(url.includes('/3/movie/299534?'))return json({title:'Avengers: Endgame',original_title:'Avengers: Endgame',release_date:'2019-04-24',imdb_id:'tt4154796'});if(url.includes('/api/v4/search?'))return json({results:[{id:299534,type:'MOVIE',title:'Avengers: Endgame',year:'2019'}]});if(url.includes('/shows/shows/dynamic/299534'))return json({post_info:{id:299534,type:'MOVIE',title:'Avengers: Endgame',episode_id:299535}});if(url.includes('/shows/episodes/player/299535'))return json({videos:[{url:'https://cdn.example/endgame.mp4',quality:'1080p'}]});return json({},404);});const streams=await getStreams({tmdbId:'299534',mediaType:'movie'});assert.equal(streams.length,1);assert.ok(calls.some(u=>u.includes('api.themoviedb.org/3/movie/299534')));assert.ok(calls.some(u=>u.includes('/api/v4/search?')));assert.ok(!calls.some(u=>u.includes('/_cbx/')));});
-test('standalone provider has no library XREF or season-report dependency',()=>{assert.ok(!source.includes('/_cbx/xref/'));assert.ok(!source.includes('/_cbx/report/'));assert.ok(!source.includes('resolveLibraryId'));});
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
+
+function load(fetchImpl) {
+  const sandbox = { URL, setTimeout, clearTimeout, module: { exports: {} }, fetch: fetchImpl, console: { log() {}, error() {} } };
+  vm.runInNewContext(source + '\nmodule.exports.__test = { resolveLibraryId, libraryXrefPath };', sandbox, { filename: 'index.js' });
+  return sandbox.module.exports.__test;
+}
+
+const json = (body, status = 200) => Promise.resolve({ ok: status === 200, status, json: () => Promise.resolve(body) });
+
+test('universal ids map to the library xref endpoints', () => {
+  const api = load(() => json({}));
+  assert.equal(api.libraryXrefPath('tt0903747', 'series'), 'imdb/tt0903747.json?type=series');
+  assert.equal(api.libraryXrefPath('1396', 'series'), 'tmdb/tv/1396.json');
+  assert.equal(api.libraryXrefPath('tmdb:299534', 'movie'), 'tmdb/movie/299534.json');
+  assert.equal(api.libraryXrefPath('cbx_12', 'movie'), null);
+  assert.equal(api.libraryXrefPath('kitsu:1', 'movie'), null);
+});
+
+test('a known IMDb id resolves to the CinemaBox title; the answer is cached', async () => {
+  const urls = [];
+  const api = load((url) => { urls.push(url); return json({ cbx: 21315, id: 'cbx_21315', type: 'series' }); });
+  assert.equal(await api.resolveLibraryId(['tt0903747'], 'series', Date.now() + 30000), 'cbx_21315');
+  assert.equal(await api.resolveLibraryId(['tt0903747'], 'series', Date.now() + 30000), 'cbx_21315');
+  assert.deepEqual(urls, ['https://cinemabox-library.pages.dev/_cbx/xref/imdb/tt0903747.json?type=series']);
+});
+
+test('misses, type mismatches, errors and slow answers fall back (null)', async () => {
+  const urls = [];
+  const miss = load((url) => { urls.push(url); return json({ error: 'not_found' }, 404); });
+  assert.equal(await miss.resolveLibraryId(['tt1', 'tt0000001', '99'], 'movie', Date.now() + 30000), null);
+  assert.equal(urls.length, 2, 'tries the IMDb id then the TMDB id');
+  const wrongType = load(() => json({ cbx: 1, id: 'cbx_1', type: 'series' }));
+  assert.equal(await wrongType.resolveLibraryId(['tt0903747'], 'movie', Date.now() + 30000), null);
+  const failing = load(() => Promise.reject(new Error('offline')));
+  assert.equal(await failing.resolveLibraryId(['tt0903747'], 'series', Date.now() + 30000), null);
+  const slow = load(() => new Promise(() => {}));
+  const t0 = Date.now();
+  assert.equal(await slow.resolveLibraryId(['tt0903747'], 'series', Date.now() + 30000), null);
+  assert.ok(Date.now() - t0 < 2500, 'gives up after 1.5 s');
+  const late = load(() => json({ cbx: 1, id: 'cbx_1', type: 'movie' }));
+  assert.equal(await late.resolveLibraryId(['tt0903747'], 'movie', Date.now() + 1000), null, 'no lookup when the budget is nearly spent');
+});
+
+test('getStreams plays the library title directly: no TMDB lookup, no title search', async () => {
+  const calls = [];
+  const sandbox = {
+    URL, setTimeout, clearTimeout, module: { exports: {} }, TMDB_API_KEY: 'k', console: { log() {}, error() {} },
+    fetch: async (input) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes('/_cbx/xref/tmdb/tv/1396.json')) return { ok: true, status: 200, json: async () => ({ cbx: 21315, id: 'cbx_21315', type: 'series' }) };
+      return { ok: false, status: 404, json: async () => ({}), text: async () => '{}' };
+    }
+  };
+  vm.runInNewContext(source, sandbox, { filename: 'index.js' });
+  await sandbox.module.exports.getStreams({ tmdbId: '1396', mediaType: 'tv', season: 1, episode: 1 });
+  assert.ok(calls[0].endsWith('/_cbx/xref/tmdb/tv/1396.json') || calls.some((u) => u.endsWith('/_cbx/xref/tmdb/tv/1396.json')));
+  assert.ok(!calls.some((u) => u.includes('themoviedb.org')), 'no TMDB request');
+  assert.ok(!calls.some((u) => /\/api\/v4\/search\?/.test(u)), 'no title search');
+  assert.ok(calls.some((u) => u.includes('/shows/shows/dynamic/21315')), 'reads the CinemaBox title');
+});
+
+function runEntry(args, responder) {
+  const calls = [];
+  const sandbox = {
+    URL, setTimeout, clearTimeout, module: { exports: {} }, TMDB_API_KEY: 'k', console: { log() {}, error() {} },
+    fetch: async (input) => {
+      const url = String(input);
+      calls.push(url);
+      const body = responder(url);
+      if (body) return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
+      return { ok: false, status: 404, json: async () => ({}), text: async () => '{}' };
+    }
+  };
+  vm.runInNewContext(source, sandbox, { filename: 'index.js' });
+  return sandbox.module.exports.getStreams(args).then(() => calls);
+}
+
+test('cbx_ ids with an embedded season:episode suffix open the CinemaBox show directly', async () => {
+  const calls = await runEntry({ id: 'cbx_42785:1:2', type: 'series' }, () => null);
+  assert.ok(!calls.some((u) => u.includes('/_cbx/xref/')), 'no xref lookup for cbx_ ids');
+  assert.ok(!calls.some((u) => u.includes('themoviedb.org') || u.includes('cinemeta')), 'no external metadata');
+  assert.ok(calls.some((u) => u.includes('/shows/shows/dynamic/42785')), 'reads the CinemaBox title');
+});
+
+test('Arabic series with an IMDb id resolve through the library instead of the English Cinemeta title', async () => {
+  const calls = await runEntry({ tmdbId: 'tt7035576', mediaType: 'tv', season: 1, episode: 1 }, (url) =>
+    url.includes('/_cbx/xref/imdb/tt7035576.json') ? { cbx: 21289, id: 'cbx_21289', type: 'series' } : null);
+  assert.ok(!calls.some((u) => u.includes('cinemeta')), 'no English-only Cinemeta lookup');
+  assert.ok(!calls.some((u) => /\/api\/v4\/search\?/.test(u)), 'no title search');
+  assert.ok(calls.some((u) => u.includes('/shows/shows/dynamic/21289')), 'reads the CinemaBox title');
+});
+
+test('prefixed tmdb: ids still query TMDB with the bare number after a library miss', async () => {
+  const calls = await runEntry({ tmdbId: 'tmdb:1396', mediaType: 'tv', season: 1, episode: 1 }, () => null);
+  assert.ok(calls.some((u) => u.endsWith('/_cbx/xref/tmdb/tv/1396.json')));
+  assert.ok(calls.some((u) => /themoviedb\.org\/3\/tv\/1396\?/.test(u)), 'TMDB receives the numeric id');
+});
