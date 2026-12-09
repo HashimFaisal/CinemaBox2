@@ -711,14 +711,24 @@ function normalizeTitle(value) {
     .replace(/\s+/g, ' ');
 }
 
+var TITLE_STOPWORDS = new Set(['the', 'a', 'an', 'of', 'and', 'in', 'on', 'at', 'to', 'for', 'from', 'with', 'by']);
+
+function significantWords(normalized) {
+  var all = normalized.split(' ');
+  var kept = all.filter(function (word) { return !TITLE_STOPWORDS.has(word); });
+  return new Set(kept.length ? kept : all);
+}
+
 function titleScore(a, b) {
   var x = normalizeTitle(a);
   var y = normalizeTitle(b);
   if (!x || !y) return 0;
   if (x === y) return 1;
 
-  var xs = new Set(x.split(' '));
-  var ys = new Set(y.split(' '));
+  // Ignore filler words so "House of the Dragon" does not match
+  // "The House of the Spirits" just because they share "the" and "of".
+  var xs = significantWords(x);
+  var ys = significantWords(y);
   var common = 0;
   xs.forEach(function (word) { if (ys.has(word)) common++; });
   return (2 * common) / (xs.size + ys.size);
