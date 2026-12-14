@@ -256,7 +256,6 @@ var createProviderEngine = (function () {
 
 const BASE = 'https://cinema.albox.co/api/v4';
 const FALLBACK_BASES = ['https://pucinema.albox.co/api/v4'];
-const CINEMETA = 'https://v3-cinemeta.strem.io';
 // CinemaBox Library (metadata addon). CinemaBox lists every season of a show only
 // to Iraqi networks; the addon runs outside Iraq. When this plugin sees the season
 // list it sends the season ids (show id + season ids only, nothing about the user)
@@ -338,6 +337,97 @@ function flushSeasonReport(deadline) {
 // links only), so the plugin plays that exact title instead of searching by
 // name. One storage read, 1.5 s at most; any miss or error falls back to the
 // normal title search.
+// ---- ID map: IMDb / TMDB id -> CinemaBox id ----------------------------------
+// The one mapping table of the plugin. Built once, in bulk, from TMDB and the
+// CinemaBox catalog by the CinemaBox Library registry (verified links only,
+// one CinemaBox title per external id) and published as static shards
+// (CinemaBox_Library: scripts/export-idmap.mjs, branch "idmap"). It is a
+// static file on GitHub / jsDelivr: no library server is needed to read it.
+//
+// Lookup order: the IMDb id of the title first, then its TMDB id. A title is
+// never searched by its name: an id the map does not know has no stream.
+const ID_MAP_BASES = [
+  'https://raw.githubusercontent.com/HashimFaisal/CinemaBox_Library/idmap/',
+  'https://cdn.jsdelivr.net/gh/HashimFaisal/CinemaBox_Library@idmap/'
+];
+const ID_MAP_TIMEOUT_MS = 2500;
+const ID_MAP_TTL_MS = 6 * 60 * 60 * 1000;
+var idMapShards = Object.create(null);
+
+function idMapKey(id, type) {
+  var value = String(id || '').trim().replace(/^imdb:/i, '');
+  var tt = /^(tt\d{5,})$/i.exec(value);
+  if (tt) {
+    var imdb = tt[1].toLowerCase();
+    return { scheme: 'imdb', ext: imdb, path: 'imdb/' + imdb.slice(-2) + '.json' };
+  }
+  var tmdb = /^(?:tmdb:)?(\d+)$/i.exec(value);
+  if (tmdb && Number(tmdb[1]) > 0) {
+    var ext = String(Number(tmdb[1]));
+    var shard = ('0' + (Number(ext.slice(-2)) % 100)).slice(-2);
+    return { scheme: type === 'series' ? 'tmdb:tv' : 'tmdb:movie', ext: ext, path: 'tmdb/' + (type === 'series' ? 'tv' : 'movie') + '/' + shard + '.json' };
+  }
+  return null;
+}
+
+function loadIdMapShard(path, deadline) {
+  var hit = idMapShards[path];
+  if (hit && hit.expires > Date.now()) return Promise.resolve(hit.data);
+  if (typeof fetch !== 'function') return Promise.resolve(undefined);
+  function from(i) {
+    if (i >= ID_MAP_BASES.length) return Promise.resolve(undefined);
+    var wait = Math.min(ID_MAP_TIMEOUT_MS, Math.max(0, (deadline || Infinity) - Date.now() - 2000));
+    if (!(wait > 0)) return Promise.resolve(undefined);
+    var timer = null;
+    var timeout = new Promise(function (resolve) {
+      if (typeof setTimeout === 'function') timer = setTimeout(function () { resolve(null); }, wait);
+    });
+    var load = new Promise(function (resolve) { resolve(fetch(ID_MAP_BASES[i] + path)); }).then(function (res) {
+      if (!res || !res.ok) return null;
+      return res.json();
+    }).catch(function () { return null; });
+    return Promise.race([load, timeout]).then(function (data) {
+      if (timer !== null && typeof clearTimeout === 'function') clearTimeout(timer);
+      if (data && typeof data === 'object' && !Array.isArray(data)) {
+        idMapShards[path] = { data: data, expires: Date.now() + ID_MAP_TTL_MS };
+        return data;
+      }
+      return from(i + 1);
+    });
+  }
+  return from(0);
+}
+
+// Resolves to { id: 'cbx_<n>', via } on a hit, { id: null, reachable } on a
+// miss (reachable: false when no shard could be read at all).
+function resolveMappedId(ids, type, deadline) {
+  var keys = [];
+  ids.forEach(function (id) {
+    var key = idMapKey(id, type);
+    if (key && !keys.some(function (k) { return k.path === key.path && k.ext === key.ext; })) keys.push(key);
+  });
+  // IMDb first, then TMDB.
+  keys.sort(function (a, b) { return (a.scheme === 'imdb' ? 0 : 1) - (b.scheme === 'imdb' ? 0 : 1); });
+  var reachable = false;
+  return keys.reduce(function (prev, key) {
+    return prev.then(function (found) {
+      if (found) return found;
+      return loadIdMapShard(key.path, deadline).then(function (shard) {
+        if (!shard) return null;
+        reachable = true;
+        var row = shard[key.ext];
+        if (!Array.isArray(row)) return null;
+        var cbx = Number(row[0]);
+        // imdb rows carry the type; tmdb rows are typed by their shard.
+        if (key.scheme === 'imdb' && row[1] !== type) return null;
+        return cbx > 0 ? { id: 'cbx_' + cbx, via: key.scheme + ':' + key.ext } : null;
+      });
+    });
+  }, Promise.resolve(null)).then(function (found) {
+    return found || { id: null, reachable: reachable };
+  });
+}
+
 const LIBRARY_XREF_URL = 'https://cinemabox-library.pages.dev/_cbx/xref/';
 const LIBRARY_XREF_TIMEOUT_MS = 1500;
 var libraryXrefCache = Object.create(null);
@@ -434,10 +524,7 @@ const cache = new Map();
 const CACHE_MAX_ENTRIES = 500;
 const DETAILS_CACHE_TTL_MS = 300000;
 const PLAYER_CACHE_TTL_MS = 30000;
-const SEARCH_CACHE_TTL_MS = 600000;
-const METADATA_CACHE_TTL_MS = 600000;
 const PROVIDER_BUDGET_MS = 45000;
-const SEARCH_MAX_PAGES = 3;
 
 function ensureBudget(deadline, stage) {
   if (deadline && Date.now() >= deadline) {
@@ -673,11 +760,22 @@ function requestWithRetry(url, deadline, maxRetries) {
   return attempt(0);
 }
 
+// cinema.albox.co answers every path with "Not Found" outside Iraqi networks.
+// Once it did, the rest of this lookup goes straight to the host that answers
+// instead of paying the miss again on every request.
+var primaryHostMissing = false;
+
 function api(path, deadline, maxRetries) {
   var primaryUrl = BASE + '/' + path;
   var retries = Number.isInteger(maxRetries) && maxRetries >= 0 ? maxRetries : 1;
-  return requestWithRetry(primaryUrl, deadline, retries).catch(function (primaryError) {
+  var primary = primaryHostMissing
+    ? Promise.reject(new Error('HTTP 404: primary host | BODY: Not Found'))
+    : requestWithRetry(primaryUrl, deadline, retries);
+  return primary.catch(function (primaryError) {
     if (!shouldTryFallbackHost(primaryError)) throw primaryError;
+    if (/HTTP 404\b[^|]*\| BODY: Not Found\s*$/i.test(String(primaryError && primaryError.message || ''))) {
+      primaryHostMissing = true;
+    }
     var fallbackIndex = 0;
     function tryNext() {
       if (fallbackIndex >= FALLBACK_BASES.length) throw primaryError;
@@ -694,16 +792,26 @@ function api(path, deadline, maxRetries) {
   });
 }
 
-function normalizeType(value) {
-  var type = String(value || '').toUpperCase();
-  if (type === 'MOVIE' || type === 'FILM') return 'movie';
-  if (type === 'TV' || type === 'SERIES' || type === 'SHOW') return 'series';
-  return null;
-}
-
 // دالة آمنة لتنظيف النصوص تدعم العربية بدون استخدام normalize
+// Latin letters with diacritics (Turkish, French, Spanish...) folded by hand:
+// some plugin runtimes have no String.prototype.normalize. Without this,
+// "Kız Babası" became "k z babas" and never matched CinemaBox.
+var LATIN_FOLD = {
+  'ı': 'i', 'İ': 'i', 'ş': 's', 'Ş': 's', 'ğ': 'g', 'Ğ': 'g', 'ç': 'c', 'Ç': 'c',
+  'ö': 'o', 'Ö': 'o', 'ü': 'u', 'Ü': 'u', 'â': 'a', 'Â': 'a', 'î': 'i', 'Î': 'i', 'û': 'u', 'Û': 'u',
+  'á': 'a', 'à': 'a', 'ä': 'a', 'ã': 'a', 'å': 'a', 'Á': 'a', 'À': 'a', 'Ä': 'a', 'Ã': 'a', 'Å': 'a',
+  'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e', 'É': 'e', 'È': 'e', 'Ê': 'e', 'Ë': 'e',
+  'í': 'i', 'ì': 'i', 'ï': 'i', 'Í': 'i', 'Ì': 'i', 'Ï': 'i',
+  'ó': 'o', 'ò': 'o', 'ô': 'o', 'õ': 'o', 'ø': 'o', 'Ó': 'o', 'Ò': 'o', 'Ô': 'o', 'Õ': 'o', 'Ø': 'o',
+  'ú': 'u', 'ù': 'u', 'Ú': 'u', 'Ù': 'u', 'ñ': 'n', 'Ñ': 'n', 'ý': 'y', 'ÿ': 'y', 'Ý': 'y',
+  'ß': 'ss', 'æ': 'ae', 'Æ': 'ae', 'œ': 'oe', 'Œ': 'oe', 'ł': 'l', 'Ł': 'l', 'ž': 'z', 'Ž': 'z',
+  'š': 's', 'Š': 's', 'č': 'c', 'Č': 'c', 'ć': 'c', 'ř': 'r', 'ō': 'o', 'ū': 'u', 'ā': 'a', 'ē': 'e', 'ī': 'i'
+};
+var LATIN_FOLD_RE = new RegExp('[' + Object.keys(LATIN_FOLD).join('') + ']', 'g');
+
 function normalizeTitle(value) {
   return String(value || '')
+    .replace(LATIN_FOLD_RE, function (ch) { return LATIN_FOLD[ch]; })
     .toLowerCase()
     .replace(/[أإآ]/g, 'ا')
     .replace(/ة/g, 'ه')
@@ -718,47 +826,18 @@ function normalizeTitle(value) {
 
 var TITLE_STOPWORDS = new Set(['the', 'a', 'an', 'of', 'and', 'in', 'on', 'at', 'to', 'for', 'from', 'with', 'by']);
 
-function significantWords(normalized) {
-  var all = normalized.split(' ');
-  var kept = all.filter(function (word) { return !TITLE_STOPWORDS.has(word); });
-  return new Set(kept.length ? kept : all);
-}
-
 // CinemaBox labels some uploads "مترجم" (subtitled) or "مدبلج" (dubbed);
 // these tags are not part of the title.
-function stripReleaseTags(normalized) {
-  return normalized.replace(/(^| )(مترجم|مترجمه|مدبلج|مدبلجه)(?= |$)/g, ' ').trim().replace(/\s+/g, ' ');
-}
-
-function isDubbedTitle(value) {
-  return /(^| )(مدبلج|مدبلجه)( |$)/.test(normalizeTitle(value));
-}
-
-function titleScore(a, b) {
-  var x = stripReleaseTags(normalizeTitle(a));
-  var y = stripReleaseTags(normalizeTitle(b));
-  if (!x || !y) return 0;
-  if (x === y) return 1;
-
-  // Ignore filler words so "House of the Dragon" does not match
-  // "The House of the Spirits" just because they share "the" and "of".
-  var xs = significantWords(x);
-  var ys = significantWords(y);
-  var common = 0;
-  xs.forEach(function (word) { if (ys.has(word)) common++; });
-  return (2 * common) / (xs.size + ys.size);
-}
-
-function releaseYear(value) {
-  if (!value) return undefined;
-  var number = Number(value);
-  if (Number.isFinite(number) && number > 1000000000) {
-    return String(new Date(number).getFullYear());
-  }
-  var match = String(value).match(/\b(19|20)\d{2}\b/);
-  return match ? match[0] : undefined;
-}
-
+// CinemaBox writes many works as "Original - Arabic" (Gecenin Ucunda - على
+// مشارف الليل, Kız Babası-من أجل ابنتي). Global catalogs send one of the two
+// parts only, so each part is compared on its own:
+//   - the Latin part counts as the full title;
+//   - the Arabic part is often a generic translation (الخيانة), so even an
+//     exact match only scores 0.8: it passes alone, but a wrong year rejects it.
+var ARABIC_CHARS = /[\u0600-\u06ff]/;
+var LATIN_CHARS = /[a-z]/;
+// Best comparison between a query and a CinemaBox title: { score, matched },
+// matched being the (normalized) title or title part that was compared.
 // Movie show id -> playback (episode) id. A movie keeps the same playback id,
 // so a title opened again skips the details request entirely.
 const movieEpisodes = new Map();
@@ -875,295 +954,6 @@ function normalizeSeasonPlayerPayload(payload) {
   };
 }
 
-function getExternalMeta(type, id, deadline) {
-  return cached('external-' + type + '-' + id, function () {
-    return requestWithRetry(CINEMETA + '/meta/' + type + '/' + encodeURIComponent(id) + '.json', deadline, 1).then(function (data) {
-      if (!data.meta || !data.meta.name) throw new Error('No external metadata for ' + id);
-      return data.meta;
-    });
-  }, METADATA_CACHE_TTL_MS);
-}
-
-function searchCinemaBox(title, type, year, deadline) {
-  return cached('search-' + type + '-' + normalizeTitle(title) + '-' + (year || ''), function () {
-    var foundItems = new Map();
-    var failedPageCount = 0;
-
-    function rankItems(items) {
-      var queryTitle = normalizeTitle(title);
-      var ranked = [];
-      items.forEach(function (item) {
-        var candidateTitle = normalizeTitle(item.title);
-        var rawTitleScore = titleScore(title, item.title);
-        var score = rawTitleScore;
-        var resultYear = releaseYear(item.year);
-
-        if (queryTitle !== candidateTitle && queryTitle.split(' ').length === 1 && candidateTitle.split(' ').length > 1) {
-          score = 0;
-        }
-
-        if (year && resultYear && resultYear !== '1900') {
-          if (year === resultYear) score += 0.1;
-          else score -= 0.1;
-          // A fuzzy movie title years apart is a different film
-          // (e.g. "Christmas Vacation" 1989 vs "Vacation" 1983).
-          if (type === 'movie' && rawTitleScore < 1 && Math.abs(Number(year) - Number(resultYear)) > 1) score = 0;
-        }
-        // Prefer the original-audio upload over a dubbed copy of the same title.
-        if (isDubbedTitle(item.title) && !isDubbedTitle(title)) score -= 0.01;
-        ranked.push({ item: item, score: score, titleScore: rawTitleScore, resultYear: resultYear });
-      });
-      ranked.sort(function (a, b) {
-        if (b.score !== a.score) return b.score - a.score;
-        if (b.titleScore !== a.titleScore) return b.titleScore - a.titleScore;
-        var aYearMatch = year && a.resultYear === year ? 1 : 0;
-        var bYearMatch = year && b.resultYear === year ? 1 : 0;
-        if (bYearMatch !== aYearMatch) return bYearMatch - aYearMatch;
-        return String(a.item.id).localeCompare(String(b.item.id));
-      });
-      return ranked[0] || null;
-    }
-
-    var pageRequests = new Map();
-
-    function fetchSearchPage(term, pageNum) {
-      ensureBudget(deadline, 'search page ' + pageNum);
-      var requestKey = String(term) + '::' + pageNum;
-      if (pageRequests.has(requestKey)) return pageRequests.get(requestKey);
-      var queryStr = 'page_size=25&page_number=' + pageNum + '&term=' + encodeURIComponent(term);
-      var pending = api('search?' + queryStr, deadline).catch(function (error) {
-        failedPageCount++;
-        console.log('[SEARCH PAGE ERROR]', term, 'page', pageNum,
-          error && error.message ? redactSensitive(error.message) : redactSensitive(error));
-        return null;
-      });
-      pageRequests.set(requestKey, pending);
-      return pending;
-    }
-
-    function addResults(data, termItems) {
-      var pageResults = Array.isArray(data && data.results) ? data.results : [];
-      pageResults.filter(function (item) {
-        return normalizeType(item.type) === type;
-      }).forEach(function (item) {
-        if (item.id) {
-          foundItems.set(String(item.id), item);
-          if (termItems) termItems.set(String(item.id), item);
-        }
-      });
-      return pageResults.length;
-    }
-
-    // ابدأ ببحث الاسم فقط؛ استخدم الاسم مع السنة كاحتياط عند غياب التطابق القوي.
-    function fetchFirstPage(term) {
-      var termItems = new Map();
-      return fetchSearchPage(term, 1).then(function (data) {
-        console.log('[SEARCH TRACE] first-page-json-ready', 'term:', term, 'hasData:', Boolean(data), 'at:', Date.now());
-        var before = foundItems.size;
-        var count = data ? addResults(data, termItems) : 0;
-        var best = rankItems(Array.from(termItems.values()));
-        console.log('[SEARCH PAGE]', 'term:', term, 'page:', 1, 'returned:', count,
-          'newUnique:', foundItems.size - before,
-          'best:', best ? best.item.title : 'none',
-          'titleScore:', best ? best.titleScore.toFixed(2) : 'n/a',
-          'score:', best ? best.score.toFixed(2) : 'n/a',
-          'year:', best ? (best.resultYear || 'unknown') : 'n/a');
-        return { count: count, best: best };
-      });
-    }
-
-    function fetchMorePages(term, pageNum) {
-      if (pageNum > SEARCH_MAX_PAGES) return Promise.resolve();
-
-      // Fetch two adjacent pages together to avoid serial network round trips.
-      // Keep the same five-page ceiling and the same strong-match stop rule.
-      var pageNumbers = [pageNum, pageNum + 1].filter(function (number) {
-        return number <= SEARCH_MAX_PAGES;
-      });
-
-      return Promise.all(pageNumbers.map(function (number) {
-        return fetchSearchPage(term, number);
-      })).then(function (pages) {
-        // Merge in page order so equal-score tie-breaking remains deterministic.
-        var counts = pages.map(function (data, index) {
-          var before = foundItems.size;
-          var count = data ? addResults(data) : 0;
-          var bestOnPage = rankItems(Array.from(foundItems.values()));
-          console.log('[SEARCH PAGE]', 'term:', term, 'page:', pageNumbers[index],
-            'returned:', count, 'newUnique:', foundItems.size - before,
-            'best:', bestOnPage ? bestOnPage.item.title : 'none',
-            'titleScore:', bestOnPage ? bestOnPage.titleScore.toFixed(2) : 'n/a',
-            'score:', bestOnPage ? bestOnPage.score.toFixed(2) : 'n/a',
-            'year:', bestOnPage ? (bestOnPage.resultYear || 'unknown') : 'n/a');
-          return count;
-        });
-        var best = rankItems(Array.from(foundItems.values()));
-        if (best && best.titleScore >= 0.75 && best.score >= 0.75) {
-          console.log('[SEARCH STOP]', 'reason: strong-score', 'score:', best.score.toFixed(2));
-          return;
-        }
-        var hadPageFailure = pages.some(function (data) { return data === null; });
-        if (!hadPageFailure && counts.some(function (count) { return count < 25; })) {
-          console.log('[SEARCH STOP]', 'reason: last-page', 'returned:', counts);
-          return;
-        }
-        if (hadPageFailure) {
-          console.log('[SEARCH PAGINATION]', 'reason: continue-after-page-error', 'pages:', pageNumbers);
-        }
-        return fetchMorePages(term, pageNum + pageNumbers.length);
-      });
-    }
-
-    return fetchFirstPage(title).then(function (firstPage) {
-      var firstCount = firstPage.count;
-      var firstBest = firstPage.best;
-      var best = rankItems(Array.from(foundItems.values()));
-      if (best && best.titleScore >= 0.75 && best.score >= 0.75) {
-        console.log('[SEARCH STOP]', 'reason: first-page-strong-match', 'title:', best.item.title,
-          'titleScore:', best.titleScore.toFixed(2), 'score:', best.score.toFixed(2));
-        return;
-      }
-
-      console.log('[SEARCH FALLBACK]', 'reason:', best ? 'best-score-below-0.95' : 'no-results',
-        'query:', title, 'year:', year || 'none',
-        'best:', best ? best.item.title : 'none',
-        'titleScore:', best ? best.titleScore.toFixed(2) : 'n/a',
-        'score:', best ? best.score.toFixed(2) : 'n/a');
-      var fallbackTerm = year ? title + ' ' + year : null;
-      var fallbackSearch = fallbackTerm ? fetchFirstPage(fallbackTerm) : Promise.resolve({ count: 0, best: null });
-
-      return fallbackSearch.then(function (fallbackPage) {
-        var fallbackCount = fallbackPage.count;
-        best = rankItems(Array.from(foundItems.values()));
-        if (best && best.titleScore >= 0.75 && best.score >= 0.75) {
-          console.log('[SEARCH STOP]', 'reason: fallback-strong-match', 'title:', best.item.title,
-            'titleScore:', best.titleScore.toFixed(2), 'score:', best.score.toFixed(2));
-          return;
-        }
-
-        console.log('[SEARCH PAGINATION]', 'reason: no-strong-match-after-first-pages',
-          'best:', best ? best.item.title : 'none',
-          'titleScore:', best ? best.titleScore.toFixed(2) : 'n/a',
-          'score:', best ? best.score.toFixed(2) : 'n/a');
-        // Paginate only the first-page query that produced the better candidate.
-        // This avoids expanding both the plain-title and year-fallback searches.
-        var useFallback = fallbackTerm && fallbackCount >= 25 && fallbackPage.best &&
-          (!firstBest || fallbackPage.best.score > firstBest.score);
-        var paginationTerm = useFallback ? fallbackTerm : title;
-        var paginationCount = useFallback ? fallbackCount : firstCount;
-        if (paginationCount >= 25) return fetchMorePages(paginationTerm, 2);
-        return Promise.resolve();
-      });
-    }).then(function () {
-      var best = rankItems(Array.from(foundItems.values()));
-      if (best && best.titleScore >= 0.75 && best.score >= 0.75) {
-        console.log('[MATCH]', title, '=>', best.item.title, 'ID:', best.item.id, 'score:', best.score.toFixed(2));
-        return best.item;
-      }
-      if (failedPageCount > 0) {
-        throw new Error('CinemaBox search incomplete: ' + failedPageCount + ' page request(s) failed');
-      }
-      console.log('[NOT FOUND]', title, year, type);
-      return null;
-    });
-  }, SEARCH_CACHE_TTL_MS);
-}
-
-function searchCinemaBoxTitles(primaryTitle, alternateTitle, type, year, deadline) {
-  var titles = [String(primaryTitle || '').trim()];
-  var alternate = String(alternateTitle || '').trim();
-  if (alternate && normalizeTitle(alternate) !== normalizeTitle(titles[0])) {
-    titles.push(alternate);
-  }
-
-  // Run title variants concurrently. Return an exact alternate immediately,
-  // but do not let a merely fuzzy alternate beat a potentially exact primary match.
-  // Avoid timer-based arbitration because embedded Nuvio runtimes may delay timers.
-  var completed = false;
-  var settled = 0;
-  var firstError = null;
-  var bestCandidate = null;
-  var bestTitle = '';
-  var bestConfidence = -Infinity;
-
-  function confidenceFor(item) {
-    var confidence = Math.max(titleScore(primaryTitle, item.title),
-      alternate ? titleScore(alternate, item.title) : 0);
-    var itemYear = releaseYear(item.year);
-    if (year && itemYear && itemYear !== '1900') {
-      confidence += itemYear === String(year) ? 0.1 : -0.1;
-    }
-    return confidence;
-  }
-
-  function finish(item, title, reason, confidence) {
-    if (completed) return item;
-    completed = true;
-    console.log('[SEARCH PARALLEL MATCH]', 'query:', title,
-      'title:', item.title, 'strategy:', reason,
-      'confidence:', confidence.toFixed(2),
-      'completedQueries:', settled, 'totalQueries:', titles.length);
-    return item;
-  }
-
-  return new Promise(function (resolve, reject) {
-    function settleIfComplete() {
-      if (completed || settled !== titles.length) return;
-      if (bestCandidate) {
-        resolve(finish(bestCandidate, bestTitle, 'best-completed-candidate', bestConfidence));
-      } else if (firstError) {
-        completed = true;
-        reject(firstError);
-      } else {
-        completed = true;
-        resolve(null);
-      }
-    }
-
-    titles.forEach(function (title, index) {
-      console.log('[SEARCH PARALLEL]', 'query:', title, 'index:', index);
-      searchCinemaBox(title, type, year, deadline).then(function (item) {
-        settled++;
-        console.log('[SEARCH TRACE] query-settled', 'query:', title,
-          'hasItem:', Boolean(item), 'hasError:', false, 'at:', Date.now());
-        if (completed || !item) {
-          settleIfComplete();
-          return;
-        }
-
-        var confidence = confidenceFor(item);
-        if (confidence > bestConfidence) {
-          bestCandidate = item;
-          bestTitle = title;
-          bestConfidence = confidence;
-        }
-
-        // The primary query is authoritative. An alternate may short-circuit only
-        // when its candidate is an exact title match (year bonus may raise it to 1.1).
-        var exactAlternate = index > 0 && titleScore(title, item.title) >= 1;
-        if (index === 0 || exactAlternate) {
-          resolve(finish(item, title,
-            index === 0 ? 'primary-title-match' : 'exact-alternate-match',
-            confidence));
-          return;
-        }
-
-        console.log('[SEARCH PARALLEL DEFER]', 'query:', title,
-          'confidence:', confidence.toFixed(2),
-          'reason: fuzzy-alternate-await-primary');
-        settleIfComplete();
-      }).catch(function (error) {
-        settled++;
-        console.log('[SEARCH TRACE] query-settled', 'query:', title,
-          'hasItem:', false, 'hasError:', true, 'at:', Date.now());
-        if (completed) return;
-        if (!firstError) firstError = error;
-        settleIfComplete();
-      });
-    });
-  });
-}
-
 function parseExternalId(id) {
   var value = String(id || '');
   var match = value.match(/^(tt\d+)(?::(\d+):(\d+))?$/i);
@@ -1242,8 +1032,81 @@ function findEpisode(details, showId, seasonNumber, episodeNumber, deadline) {
   if (seasonId) return playSeason(seasonId);
   // CinemaBox hides the season cards outside Iraqi networks (and sometimes
   // omits them): use the season ids CinemaBox Library knows for this show.
+  // The library is only a shortcut: without it (or when it does not know the
+  // season) the plugin looks for the season id on CinemaBox itself.
   return findLibrarySeasonId(showId, seasonNumber, postInfo.current_season_id, deadline).then(function (id) {
+    return id || probeOwnSeasons(showId, seasonNumber, postInfo, deadline);
+  }).then(function (id) {
     return id ? playSeason(id) : legacy();
+  });
+}
+
+// Season ids of a show uploaded together are consecutive (season 1 = 23578,
+// season 2 = 23579 ...). Starting from the id CinemaBox opens by default, the
+// most likely id of the wanted season is tried first, then its neighbours;
+// every candidate is verified by CinemaBox (/shows/dynamic/{show}?season_id=
+// answers with that season's number only when the id belongs to the show).
+// Bounded so a missing season never holds the streams back for long.
+var OWN_SEASON_PROBE_MAX = 12;
+var OWN_SEASON_PROBE_WAVE = 4;
+function ownSeasonCandidates(currentId, currentNumber, seasonNumber) {
+  var base = Number(currentId);
+  if (!(base > 0)) return [];
+  var guess = Number.isInteger(currentNumber) ? base + (seasonNumber - currentNumber) : base + seasonNumber - 1;
+  var out = [];
+  function add(id) { if (id > 0 && id !== base && out.indexOf(id) === -1) out.push(id); }
+  add(guess);
+  for (var step = 1; out.length < OWN_SEASON_PROBE_MAX && step <= OWN_SEASON_PROBE_MAX; step++) {
+    // Later seasons are uploaded after earlier ones: look ahead first.
+    if (seasonNumber >= (currentNumber || 1)) { add(guess + step); add(guess - step); }
+    else { add(guess - step); add(guess + step); }
+  }
+  return out.slice(0, OWN_SEASON_PROBE_MAX);
+}
+
+function probeOwnSeasons(showId, seasonNumber, postInfo, deadline) {
+  if (!Number.isInteger(seasonNumber) || seasonNumber < 1) return Promise.resolve(null);
+  var raw = postInfo && postInfo.season_number;
+  var currentNumber = raw == null || raw === '' ? NaN : Number(raw);
+  if (Number.isInteger(currentNumber) && currentNumber === seasonNumber) return Promise.resolve(null);
+  var ids = ownSeasonCandidates(postInfo && postInfo.current_season_id,
+    Number.isInteger(currentNumber) ? currentNumber : null, seasonNumber);
+  var checked = 0;
+  var seen = Object.create(null);
+  function wave(start) {
+    var batch = ids.slice(start, start + OWN_SEASON_PROBE_WAVE).filter(function (id) { return !seen[id]; });
+    if (!batch.length) return start < ids.length ? wave(start + OWN_SEASON_PROBE_WAVE) : Promise.resolve(null);
+    try { ensureBudget(deadline - 8000, 'own season probe'); } catch (e) { return Promise.resolve(null); }
+    checked += batch.length;
+    var anchors = [];
+    return Promise.all(batch.map(function (id) {
+      seen[id] = true;
+      return getDetails(showId, id, deadline).then(function (sd) {
+        var info = sd && sd.post_info || {};
+        if (String(info.current_season_id) !== String(id)) return null;
+        var n = info.season_number;
+        if (n == null || n === '') return null;
+        if (Number(n) === seasonNumber) return id;
+        // Another season of the same show: its neighbours are better guesses.
+        anchors.push(id + (seasonNumber - Number(n)));
+        return null;
+      }).catch(function () { return null; });
+    })).then(function (hits) {
+      var hit = hits.filter(Boolean)[0] || null;
+      if (hit) return hit;
+      var next = start + OWN_SEASON_PROBE_WAVE;
+      if (anchors.length && checked < OWN_SEASON_PROBE_MAX) {
+        var front = [];
+        anchors.forEach(function (a) { [a, a + 1, a - 1].forEach(function (id) { if (id > 0 && !seen[id] && front.indexOf(id) === -1) front.push(id); }); });
+        ids = ids.slice(0, next).concat(front, ids.slice(next).filter(function (id) { return front.indexOf(id) === -1; }))
+          .slice(0, next + OWN_SEASON_PROBE_MAX - checked);
+      }
+      return wave(next);
+    });
+  }
+  return wave(0).then(function (hit) {
+    console.log('[OWN SEASONS]', 'show:', showId, 'season:', seasonNumber, 'checked:', checked, 'seasonId:', hit);
+    return hit;
   });
 }
 
@@ -1460,30 +1323,6 @@ function findEpisodeFromLegacyDetails(details, showId, seasonNumber, episodeNumb
     return null;
   });
 }
-function resolveImdbId(id, mediaType, deadline) {
-  var value = String(id || '').replace(/^imdb:/i, '');
-  if (/^tt\d+$/i.test(value)) return Promise.resolve(value);
-
-  var kind = (String(mediaType).toLowerCase() === 'tv' || String(mediaType).toLowerCase() === 'series') ? 'tv' : 'movie';
-  var detailsUrl = 'https://api.themoviedb.org/3/' + kind + '/' + encodeURIComponent(value);
-  var key = typeof TMDB_API_KEY !== 'undefined' ? TMDB_API_KEY : '';
-
-  if (!key) {
-    console.error('[TMDB] API key is unavailable in plugin runtime');
-    return Promise.resolve(null);
-  }
-
-  var auth = '?api_key=' + encodeURIComponent(key);
-
-  return request(detailsUrl + auth, deadline).then(function (data) {
-    if (data && data.imdb_id) return data.imdb_id;
-
-    return request(detailsUrl + '/external_ids' + auth, deadline)
-      .then(function (external) {
-        return external && external.imdb_id ? external.imdb_id : null;
-      });
-  });
-}
 function buildStream(video, displayTitle) {
   if (!video || !validateStreamUrl(video.url)) return null;
   var quality = videoQuality(video);
@@ -1524,66 +1363,19 @@ function fetchStreams(type, id, suppliedMeta, deadline, throwOnError) {
     }
     console.log('[FETCH TRACE] direct-library-id', 'show:', external.sourceId);
     return { id: external.sourceId, direct: true };
-  }) : (suppliedMeta
-    ? Promise.resolve(suppliedMeta)
-    : getExternalMeta(type, external.imdbId, deadline)
-  ).then(function (meta) {
-    console.log('[FETCH TRACE] metadata-ready', 'elapsedMs:', Date.now() - timingStart);
-    if (!meta || (!meta.name && !meta.original_name)) {
-      diagnostic('metadata', 'METADATA_INCOMPLETE', type, id);
-      return null;
-    }
-    displayTitle = String(meta.name || meta.original_name || external.imdbId);
-    if (type === 'series' && external.season != null && external.episode != null) {
-      var seasonLabel = String(external.season).padStart(2, '0');
-      var episodeLabel = String(external.episode).padStart(2, '0');
-      displayTitle += ' S' + seasonLabel + 'E' + episodeLabel;
-    }
-    console.log('[TIMING] metadata:', Date.now() - stageStart, 'ms');
-    stageStart = Date.now();
-    var year = releaseYear(meta.year);
-    
-    failureStage = 'search';
-    ensureBudget(deadline, 'primary title search');
-    console.log('[FETCH TRACE] search-start', 'at:', Date.now());
-    function searchAlternates(found) {
-      if (found) return found;
-      var tried = [meta.name, meta.original_name].map(normalizeTitle);
-      function untried(value) {
-        return value && tried.indexOf(normalizeTitle(value)) === -1 ? value : '';
-      }
-      var extra = untried(meta.arabic_name);
-      var pending = extra || !external.imdbId ? Promise.resolve(meta)
-        : getTmdbTitlesForImdb(external.imdbId, type, deadline);
-      return pending.then(function (more) {
-        var arabic = untried(more && more.arabic_name);
-        var original = untried(more && more.original_name);
-        if (!arabic && !original) return null;
-        console.log('[SEARCH ALTERNATE TITLES]', arabic || '-', original || '-');
-        ensureBudget(deadline, 'alternate title search');
-        return searchCinemaBoxTitles(arabic || original, arabic && original ? original : null, type, year, deadline);
-      });
-    }
-
-    return searchCinemaBoxTitles(
-      meta.name || meta.original_name,
-      meta.original_name,
-      type,
-      year,
-      deadline
-    ).then(searchAlternates).then(function (found) {
-      console.log('[FETCH TRACE] search-finish', 'elapsedMs:', Date.now() - stageStart, 'found:', Boolean(found));
-      console.log('[TIMING] search:', Date.now() - stageStart, 'ms');
-      stageStart = Date.now();
-      return found;
-    });
+  }) : Promise.resolve().then(function () {
+    // Only CinemaBox ids are played. getStreams turns IMDb / TMDB ids into
+    // CinemaBox ids with the ID map; nothing is matched by title.
+    diagnostic('id_map', 'NOT_A_CINEMABOX_ID', type, id);
+    return null;
   });
 
   return resolveShow.then(function (found) {
     if (!found) {
-      diagnostic('search', 'TITLE_NOT_FOUND', type, id);
+      diagnostic('resolve', 'NO_CINEMABOX_TITLE', type, id);
       return null;
     }
+    console.log('[RESOLVED SHOW]', 'id:', found.id, 'title:', found.title || '', 'direct:', Boolean(found.direct));
     failureStage = 'details';
     ensureBudget(deadline, 'show details');
     openedShowId = found.id;
@@ -2154,90 +1946,6 @@ var cinemaBoxProviderEngine = createProviderEngine({
   cooldownMs: 10000
 });
 
-// CinemaBox names many foreign titles (Turkish, Asian, Indian…) in Arabic,
-// while global catalogs send the English or original title. TMDB's Arabic
-// translation bridges that gap; it comes with the same request.
-function tmdbArabicTitle(data) {
-  var list = data && data.translations && Array.isArray(data.translations.translations)
-    ? data.translations.translations : [];
-  for (var i = 0; i < list.length; i++) {
-    var entry = list[i];
-    if (!entry || entry.iso_639_1 !== 'ar' || !entry.data) continue;
-    var value = String(entry.data.title || entry.data.name || '').trim();
-    if (value) return value;
-  }
-  return '';
-}
-
-// IMDb ids from Cinemeta-based catalogs carry English titles only. When that
-// search misses, ask TMDB (Nuvio's key) for the Arabic and original titles.
-function getTmdbTitlesForImdb(imdbId, type, deadline) {
-  var key = typeof TMDB_API_KEY !== 'undefined' ? TMDB_API_KEY : '';
-  if (!key || !/^tt\d+$/i.test(String(imdbId || ''))) return Promise.resolve(null);
-  var url = 'https://api.themoviedb.org/3/find/' + encodeURIComponent(imdbId) +
-    '?external_source=imdb_id&api_key=' + encodeURIComponent(key);
-  return cached('tmdb-find-' + imdbId, function () {
-    return requestWithRetry(url, deadline, 0).then(function (found) {
-      var list = found && (type === 'movie' ? found.movie_results : found.tv_results);
-      var hit = Array.isArray(list) && list[0];
-      if (!hit || !hit.id) return null;
-      return getTmdbMetadata(hit.id, type === 'movie' ? 'movie' : 'tv', deadline).then(function (resolved) {
-        return resolved && resolved.meta;
-      });
-    });
-  }, METADATA_CACHE_TTL_MS).catch(function () { return null; });
-}
-
-function getTmdbMetadata(tmdbId, mediaType, deadline) {
-  var kind = (String(mediaType).toLowerCase() === 'tv' || String(mediaType).toLowerCase() === 'series') ? 'tv' : 'movie';
-  var key = typeof TMDB_API_KEY !== 'undefined' ? TMDB_API_KEY : '';
-  if (!key) return Promise.reject(new Error('TMDB API key is unavailable'));
-
-  var url = 'https://api.themoviedb.org/3/' + kind + '/' +
-    encodeURIComponent(String(tmdbId)) + '?api_key=' + encodeURIComponent(key) +
-    '&append_to_response=external_ids,translations';
-
-  return cached('tmdb-meta-' + kind + '-' + tmdbId, function () {
-    return requestWithRetry(url, deadline, 1).then(function (data) {
-      var name = data && (data.title || data.name);
-      if (!name) throw new Error('TMDB metadata is incomplete for ' + tmdbId);
-      var arabicName = tmdbArabicTitle(data);
-
-      var imdbId = data.imdb_id || (data.external_ids && data.external_ids.imdb_id);
-      if (imdbId) {
-        return {
-          imdbId: imdbId,
-          meta: {
-            name: name,
-            original_name: data.original_title || data.original_name || name,
-            arabic_name: arabicName,
-            year: data.release_date || data.first_air_date || ''
-          }
-        };
-      }
-
-      // Some TMDB responses omit external_ids from append_to_response.
-      // Retry the dedicated endpoint before abandoning this title.
-      var externalUrl = 'https://api.themoviedb.org/3/' + kind + '/' +
-        encodeURIComponent(String(tmdbId)) + '/external_ids?api_key=' + encodeURIComponent(key);
-      return requestWithRetry(externalUrl, deadline, 1).then(function (external) {
-        var resolvedImdbId = external && external.imdb_id;
-        // IMDb IDs are optional: CinemaBox can be searched by TMDB titles.
-        return {
-          imdbId: resolvedImdbId || null,
-          meta: {
-            name: name,
-            original_name: data.original_title || data.original_name || name,
-            arabic_name: arabicName,
-            year: data.release_date || data.first_air_date || '',
-            tmdbId: String(tmdbId),
-            mediaType: kind
-          }
-        };
-      });
-    });
-  }, METADATA_CACHE_TTL_MS);
-}
 function getStreamsForNuvio(input, mediaType, season, episode) {
   var requestStart = Date.now();
   var deadline = requestStart + PROVIDER_BUDGET_MS;
@@ -2281,8 +1989,6 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
     }
 
     function run(imdbId, meta) {
-      // Prefer IMDb when available; otherwise preserve the TMDB identity so
-      // fetchStreams can search by the title metadata without Cinemeta.
       var id = imdbId || (/^cbx_\d+$/i.test(rawId) ? rawId.toLowerCase() : (/^tmdb:/i.test(rawId) ? rawId : 'tmdb:' + rawId));
       if (oldType === 'series') {
         if (args.season == null || args.episode == null) return [];
@@ -2342,7 +2048,8 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
       (args.meta.name || args.meta.title || args.meta.original_name) ? {
         name: args.meta.name || args.meta.title || args.meta.original_name,
         original_name: args.meta.original_name || args.meta.name || args.meta.title,
-        year: args.meta.year || args.meta.releaseInfo || args.meta.release_date || ''
+        year: args.meta.year || args.meta.releaseInfo || args.meta.release_date || '',
+        runtime: args.meta.runtime || ''
       } : null;
     if (!suppliedMeta && (args.title || args.name || args.originalTitle || args.original_name)) {
       suppliedMeta = {
@@ -2351,55 +2058,31 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
         year: args.year || args.releaseDate || args.release_date || ''
       };
     }
-    if (!/^cbx_\d+$/i.test(rawId)) {
-      // Titles of CinemaBox Library arrive with their universal id: play the
-      // exact CinemaBox title when the library knows it.
-      var candidates = [args.imdbId, args.imdb_id, rawId].filter(function (v, i, all) { return v && all.indexOf(v) === i; });
+    if (/^cbx_\d+$/i.test(rawId)) return run(null, suppliedMeta);
+
+    // Match by id only: the ID map (IMDb id, then TMDB id), then the live
+    // library registry for titles linked after the last map export. A title is
+    // never matched by its name.
+    var candidates = [args.imdbId, args.imdb_id, rawId, args.tmdbId, args.tmdb_id]
+      .map(function (v) { return v == null ? '' : String(v).trim().replace(/^imdb:/i, ''); })
+      .filter(function (v, i, all) { return v && all.indexOf(v) === i; });
+    return resolveMappedId(candidates, oldType, deadline).then(function (mapped) {
+      if (mapped.id) {
+        console.log('[ID MAP]', mapped.via, '->', mapped.id);
+        rawId = mapped.id;
+        return run(null, suppliedMeta);
+      }
       return resolveLibraryId(candidates, oldType, deadline).then(function (libraryId) {
         if (libraryId) {
-          console.log('[LIBRARY XREF]', rawId, '->', libraryId);
+          console.log('[LIBRARY XREF]', candidates.join(','), '->', libraryId);
           rawId = libraryId;
-          return run(null, null);
+          return run(null, suppliedMeta);
         }
-        return resolveExternal();
+        diagnostic('id_map', mapped.reachable ? 'NOT_ON_CINEMABOX' : 'ID_MAP_UNAVAILABLE', oldType, candidates.join(','));
+        console.log('[SKIP STREAMS]', 'reason: id-not-in-map', 'ids:', candidates.join(','));
+        return [];
       });
-    }
-    return resolveExternal();
-
-    function resolveExternal() {
-    if (/^tt\d+$/i.test(rawId)) {
-      if (suppliedMeta) return run(rawId, suppliedMeta);
-      return getExternalMeta(oldType, rawId, deadline).then(function (meta) {
-        return run(rawId, meta);
-      });
-    }
-    // Use metadata already supplied by Nuvio when TMDB authentication is unavailable.
-    if (suppliedMeta) return run(null, suppliedMeta);
-    // CinemaBox Library ids need no external metadata.
-    if (/^cbx_\d+$/i.test(rawId)) return run(null, null);
-    var tmdbMatch = /^(?:tmdb:)?(\d+)$/i.exec(rawId);
-    if (!tmdbMatch || Number(tmdbMatch[1]) <= 0) {
-      console.log('[SKIP STREAMS]', 'reason: unsupported-standard-id', 'id:', rawId || 'empty');
-      return [];
-    }
-    var tmdbStart = Date.now();
-    ensureBudget(deadline, 'TMDB metadata');
-    return getTmdbMetadata(tmdbMatch[1], rawType, deadline).then(function (resolved) {
-      console.log('[TIMING] TMDB metadata:', Date.now() - tmdbStart, 'ms');
-      return run(resolved.imdbId, resolved.meta);
-    }).catch(function (error) {
-      var message = String(error && error.message || error);
-      var code = /time budget exceeded/i.test(message) ? 'TIME_BUDGET_EXCEEDED' :
-        (/HTTP (401|403)\b/.test(message) ? 'UPSTREAM_AUTH_ERROR' :
-        (/HTTP 429\b/.test(message) ? 'UPSTREAM_RATE_LIMIT' :
-        (/HTTP 5\d\d\b/.test(message) ? 'UPSTREAM_SERVER_ERROR' :
-        (/HTTP 4\d\d\b/.test(message) ? 'UPSTREAM_CLIENT_ERROR' :
-        (/network|fetch failed|timeout|timed out|ECONN|ENOTFOUND|EAI_AGAIN/i.test(message) ? 'NETWORK_ERROR' :
-        (/Invalid JSON/i.test(message) ? 'INVALID_UPSTREAM_JSON' : 'UNEXPECTED_ERROR'))))));
-      diagnostic('tmdb_metadata', code, rawType, rawId, error);
-      return [];
     });
-    }
   }).catch(function (error) {
     diagnostic('entry', 'UNEXPECTED_ERROR', 'unknown', 'unknown', error);
     return [];

@@ -13,12 +13,10 @@ test('CinemaBox provider adapter preserves Nuvio stream contract', async () => {
     calls.push(url.hostname + url.pathname);
 
     let payload;
-    if (url.hostname === 'v3-cinemeta.strem.io') {
-      payload = { meta: { name: 'Adapter Integration Movie', original_name: 'Adapter Integration Movie', year: '2020-01-01' } };
-    } else if (url.hostname === 'cinema.albox.co' && url.pathname === '/api/v4/search') {
-      payload = { results: [{ id: 'adapter-show-1', title: 'Adapter Integration Movie', type: 'MOVIE', year: '2020' }] };
-    } else if (url.hostname === 'cinema.albox.co' && url.pathname === '/api/v4/shows/shows/dynamic/adapter-show-1') {
-      payload = { post_info: { episode_id: 'adapter-episode-1' } };
+    if (url.hostname === 'raw.githubusercontent.com' && url.pathname.endsWith('/idmap/imdb/21.json')) {
+      payload = { tt7654321: [5150, 'movie', 0] };
+    } else if (url.hostname === 'cinema.albox.co' && url.pathname === '/api/v4/shows/shows/dynamic/5150') {
+      payload = { post_info: { title: 'Adapter Integration Movie', episode_id: 'adapter-episode-1' } };
     } else if (url.hostname === 'cinema.albox.co' && url.pathname === '/api/v4/shows/episodes/player/adapter-episode-1') {
       payload = { videos: [
         { url: 'https://cdn.example/adapter-720.mp4', quality: '720p' },
@@ -31,6 +29,7 @@ test('CinemaBox provider adapter preserves Nuvio stream contract', async () => {
     return {
       ok: true,
       status: 200,
+      json: async () => payload,
       text: async () => JSON.stringify(payload)
     };
   };
@@ -49,7 +48,7 @@ test('CinemaBox provider adapter preserves Nuvio stream contract', async () => {
       assert.equal(stream.title, stream.name);
       assert.match(stream.url, /^https:\/\//);
     });
-    assert.ok(calls.some(path => path.endsWith('/api/v4/search')));
+    assert.ok(!calls.some(path => path.endsWith('/api/v4/search')), 'no title search');
     assert.ok(calls.some(path => path.endsWith('/api/v4/shows/episodes/player/adapter-episode-1')));
   } finally {
     global.fetch = originalFetch;

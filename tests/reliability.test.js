@@ -20,7 +20,7 @@ function loadInternals(fetchImpl, logger, timers) {
     console: logger || { log() {}, error() {} }
   };
   vm.runInNewContext(
-    source + '\nmodule.exports.__test = { createInternetArchiveProvider, createProviderEngine, redactSensitive, cached, searchCinemaBox, searchCinemaBoxTitles, cache, CACHE_MAX_ENTRIES, DETAILS_CACHE_TTL_MS, PLAYER_CACHE_TTL_MS, SEARCH_CACHE_TTL_MS, METADATA_CACHE_TTL_MS, uniqueStreamVideos, validateStreamUrl, normalizeQuality, qualityFromUrl, videoQuality, normalizeTitle, titleScore, findEpisode, buildStream, fetchStreams, ensureBudget, request, requestWithRetry, getPlayer, getStreamsForNuvio };',
+    source + '\nmodule.exports.__test = { createInternetArchiveProvider, createProviderEngine, redactSensitive, cached, cache, CACHE_MAX_ENTRIES, DETAILS_CACHE_TTL_MS, PLAYER_CACHE_TTL_MS, uniqueStreamVideos, validateStreamUrl, normalizeQuality, qualityFromUrl, videoQuality, normalizeTitle, findEpisode, buildStream, fetchStreams, ensureBudget, request, requestWithRetry, getPlayer, getStreamsForNuvio };',
     sandbox,
     { filename: 'index.js' }
   );
@@ -373,36 +373,6 @@ test('rejected cache loaders are evicted and can be retried', async () => {
   assert.equal(calls, 2);
 });
 
-test('failed search pages reject instead of becoming a cached no-result', async () => {
-  let calls = 0;
-  const api = loadInternals(() => {
-    calls++;
-    return Promise.reject(new Error('network unavailable'));
-  });
-
-  await assert.rejects(api.searchCinemaBox('The Matrix', 'movie'));
-  await assert.rejects(api.searchCinemaBox('The Matrix', 'movie'));
-  assert.equal(calls, 6, 'each search should retry the primary host and try the configured secondary host');
-});
-
-test('a genuine empty search result remains a valid cacheable no-result', async () => {
-  let calls = 0;
-  const api = loadInternals(() => {
-    calls++;
-    return Promise.resolve({
-      ok: true,
-      text: () => Promise.resolve(JSON.stringify({ results: [] }))
-    });
-  });
-
-  const first = await api.searchCinemaBox('No Such Film', 'movie');
-  const second = await api.searchCinemaBox('No Such Film', 'movie');
-  assert.equal(first, null);
-  assert.equal(second, null);
-  assert.equal(calls, 1, 'a successful empty response should be cached');
-});
-
-
 test('cache stays bounded and refreshes recently used entries', async () => {
   const api = loadInternals(() => {});
   await api.cached('oldest', () => 'old', 600000);
@@ -462,19 +432,16 @@ test('concurrent cache requests share one in-flight loader and TTL starts after 
   assert.equal(calls, 2, 'expired values should be refreshed');
 });
 
-test('cache uses separate lifetimes for details, player links, search and metadata', () => {
+test('cache uses separate lifetimes for details and player links', () => {
   const api = loadInternals(() => {});
   assert.equal(api.DETAILS_CACHE_TTL_MS, 300000);
   assert.equal(api.PLAYER_CACHE_TTL_MS, 30000);
-  assert.equal(api.SEARCH_CACHE_TTL_MS, 600000);
-  assert.equal(api.METADATA_CACHE_TTL_MS, 600000);
 });
 
 
 test('Arabic title normalization ignores diacritics and tatweel', () => {
   const api = loadInternals(() => {});
   assert.equal(api.normalizeTitle('الْمَاتْرِكْس'), api.normalizeTitle('الماتركس'));
-  assert.equal(api.titleScore('الْمَاتْرِكْس', 'الماتركس'), 1);
   assert.equal(api.normalizeTitle('مــاتريكس'), api.normalizeTitle('ماتريكس'));
 });
 
@@ -535,105 +502,6 @@ test('provider budget guard stops starting new work after the deadline', () => {
     /time budget exceeded before test stage/
   );
   assert.equal(api.ensureBudget(Date.now() + 1000, 'test stage'), undefined);
-});
-
-test('primary title network failure falls back to original title', async () => {
-  const requests = [];
-  const api = loadInternals((url) => {
-    requests.push(url);
-    if (url.includes('/search?') && url.includes('term=Primary')) {
-      return Promise.resolve({
-        ok: false,
-        status: 503,
-        text: () => Promise.resolve('temporary upstream error')
-      });
-    }
-    if (url.includes('/search?') && url.includes('term=Original')) {
-      return Promise.resolve({
-        ok: true,
-        text: () => Promise.resolve(JSON.stringify({
-          results: [{ id: 42, title: 'Original', type: 'MOVIE' }]
-        }))
-      });
-    }
-    if (url.includes('/shows/shows/dynamic/42')) {
-      return Promise.resolve({
-        ok: true,
-        text: () => Promise.resolve(JSON.stringify({ post_info: { episode_id: 99 } }))
-      });
-    }
-    if (url.includes('/shows/episodes/player/99')) {
-      return Promise.resolve({
-        ok: true,
-        text: () => Promise.resolve(JSON.stringify({
-          videos: [{ url: 'https://cdn.example/original.mp4', quality: '1080p' }]
-        }))
-      });
-    }
-    throw new Error('Unexpected URL: ' + url);
-  });
-
-  const result = await api.fetchStreams('movie', 'tt1234567', {
-    name: 'Primary',
-    original_name: 'Original',
-    year: ''
-  });
-
-  assert.equal(result.streams.length, 1);
-  assert.equal(result.streams[0].quality, '1080p');
-  assert.ok(requests.some(url => url.includes('term=Primary')));
-  assert.ok(requests.some(url => url.includes('term=Original')));
-});
-
-test('permanent HTTP search errors are not retried', async () => {
-  let calls = 0;
-  const urls = [];
-  const api = loadInternals(url => {
-    calls++;
-    urls.push(String(url));
-    return Promise.resolve({
-      ok: false,
-      status: 404,
-      text: () => Promise.resolve('not found')
-    });
-  });
-
-  await assert.rejects(api.searchCinemaBox('Missing', 'movie'));
-  // A host-level "not found" page may be tried once on the fallback host,
-  // but the same URL must never be retried.
-  assert.equal(new Set(urls).size, urls.length, 'a permanent 404 should not be retried');
-  assert.ok(calls <= 2);
-});
-
-
-test('successful empty primary search uses original title only once', async () => {
-  let originalCalls = 0;
-  const api = loadInternals((url) => {
-    if (url.includes('term=Primary')) {
-      return Promise.resolve({
-        ok: true,
-        text: () => Promise.resolve(JSON.stringify({ results: [] }))
-      });
-    }
-    if (url.includes('term=Original')) {
-      originalCalls++;
-      return Promise.resolve({
-        ok: false,
-        status: 503,
-        text: () => Promise.resolve('temporarily unavailable')
-      });
-    }
-    throw new Error('Unexpected URL: ' + url);
-  });
-
-  const result = await api.fetchStreams('movie', 'tt7654321', {
-    name: 'Primary',
-    original_name: 'Original',
-    year: ''
-  });
-
-  assert.deepEqual(Array.from(result.streams), []);
-  assert.equal(originalCalls, 3, 'the original-title lookup retries the primary host once and then tries the secondary host');
 });
 
 test('missing initial season metadata forces an explicit season fetch', async () => {
@@ -1033,7 +901,7 @@ test('player network failures emit a stage-specific safe diagnostic', async () =
     throw new Error('Unexpected URL: ' + url);
   }, logger);
 
-  const result = await api.fetchStreams('movie', 'tt9900001', {
+  const result = await api.fetchStreams('movie', 'cbx_990', {
     name: 'Diagnostic Movie',
     original_name: 'Diagnostic Movie',
     year: ''
@@ -1045,7 +913,7 @@ test('player network failures emit a stage-specific safe diagnostic', async () =
   assert.equal(payload.stage, 'player');
   assert.equal(payload.code, 'NETWORK_ERROR');
   assert.equal(payload.type, 'movie');
-  assert.equal(payload.id, 'tt9900001');
+  assert.equal(payload.id, 'cbx_990');
   assert.ok(payload.message.includes('[REDACTED]'));
   assert.doesNotMatch(payload.message, /test-secret-key/);
 });
@@ -1077,7 +945,7 @@ test('malformed player payload is diagnosed separately from an empty player resu
     throw new Error('Unexpected URL: ' + url);
   }, logger);
 
-  const result = await api.fetchStreams('movie', 'tt9910001', {
+  const result = await api.fetchStreams('movie', 'cbx_991', {
     name: 'Bad Player Payload',
     original_name: 'Bad Player Payload',
     year: ''
@@ -1089,20 +957,12 @@ test('malformed player payload is diagnosed separately from an empty player resu
 });
 
 
-test('public Nuvio entry point resolves TMDB movie metadata and returns three ordered qualities', async () => {
+test('public Nuvio entry point resolves a TMDB movie id through the ID map and returns three ordered qualities', async () => {
   const requests = [];
   const api = loadInternals(url => {
     requests.push(url);
-    if (url.startsWith('https://api.themoviedb.org/3/movie/603?')) {
-      return Promise.resolve({
-        ok: true,
-        text: () => Promise.resolve(JSON.stringify({
-          title: 'The Matrix',
-          original_title: 'The Matrix',
-          release_date: '1999-03-31',
-          imdb_id: 'tt0133093'
-        }))
-      });
+    if (url.endsWith('/idmap/tmdb/movie/03.json')) {
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ 603: [11861, 0] }) });
     }
     if (url.includes('/search?')) {
       return Promise.resolve({
@@ -1116,7 +976,7 @@ test('public Nuvio entry point resolves TMDB movie metadata and returns three or
       return Promise.resolve({
         ok: true,
         text: () => Promise.resolve(JSON.stringify({
-          post_info: { episode_id: 700603 }
+          post_info: { title: 'The Matrix', episode_id: 700603 }
         }))
       });
     }
@@ -1138,30 +998,10 @@ test('public Nuvio entry point resolves TMDB movie metadata and returns three or
   const streams = await api.getStreamsForNuvio({ tmdbId: '603', mediaType: 'movie' });
   assert.equal(streams.length, 3);
   assert.deepEqual(Array.from(streams, stream => stream.quality), ['1080p', '720p', '480p']);
-  assert.ok(requests.some(url => url.startsWith('https://api.themoviedb.org/3/movie/603?')));
+  assert.ok(!requests.some(url => url.includes('themoviedb.org')), 'no TMDB request');
+  assert.ok(!requests.some(url => url.includes('/search?')), 'no title search');
   assert.ok(streams.every(stream => stream.title.includes('The Matrix')));
 });
-
-test('TMDB authorization failures are classified and API keys stay redacted', async () => {
-  const diagnostics = [];
-  const logger = { log() {}, error(...args) { diagnostics.push(args); } };
-  const api = loadInternals(() => Promise.resolve({
-    ok: false,
-    status: 401,
-    text: () => Promise.resolve('Unauthorized api_key=test-secret-key')
-  }), logger);
-
-  const streams = await api.getStreamsForNuvio({ tmdbId: '603', mediaType: 'movie' });
-  assert.deepEqual(Array.from(streams), []);
-  const entry = diagnostics.find(item => item[0] === '[CINEMABOX DIAGNOSTIC]');
-  assert.ok(entry);
-  const payload = JSON.parse(entry[1]);
-  assert.equal(payload.stage, 'tmdb_metadata');
-  assert.equal(payload.code, 'UPSTREAM_AUTH_ERROR');
-  assert.ok(payload.message.includes('[REDACTED]'));
-  assert.doesNotMatch(payload.message, /test-secret-key/);
-});
-
 
 test('quality audit explicitly reports 2160p without logging stream URLs', async () => {
   const logs = [];
@@ -1195,7 +1035,7 @@ test('quality audit explicitly reports 2160p without logging stream URLs', async
     throw new Error('Unexpected URL: ' + url);
   }, logger);
 
-  const result = await api.fetchStreams('movie', 'tt2160001', {
+  const result = await api.fetchStreams('movie', 'cbx_2160', {
     name: 'UHD Audit Movie',
     original_name: 'UHD Audit Movie',
     year: ''
@@ -1234,117 +1074,6 @@ test('Nuvio entry point emits an error-level runtime marker before early exits',
   assert.equal(payload.id, '90228');
   assert.equal(payload.season, -1);
   assert.equal(payload.episode, -1);
-});
-
-
-test('localized title lookup returns the first valid match without waiting for a slow alternate', async () => {
-  let releasePrimary;
-  let primaryStarted = false;
-  const primaryGate = new Promise(resolve => { releasePrimary = resolve; });
-  const api = loadInternals(url => {
-    const term = new URL(url).searchParams.get('term');
-    if (term === 'Primary Title') {
-      primaryStarted = true;
-      return primaryGate;
-    }
-    if (term === 'Original Title') {
-      return Promise.resolve({
-        ok: true,
-        text: () => Promise.resolve(JSON.stringify({
-          results: [{ id: 321, title: 'Original Title', type: 'MOVIE', year: '2021' }]
-        }))
-      });
-    }
-    throw new Error('Unexpected URL: ' + url);
-  });
-
-  const pending = api.searchCinemaBoxTitles(
-    'Primary Title',
-    'Original Title',
-    'movie',
-    '2021',
-    Date.now() + 10000
-  );
-
-  const result = await Promise.race([
-    pending,
-    new Promise((_, reject) => setTimeout(() => reject(new Error('lookup waited for slow primary query')), 250))
-  ]);
-
-  assert.equal(primaryStarted, true, 'primary lookup should also have started');
-  assert.equal(result.id, 321);
-  releasePrimary({
-    ok: true,
-    text: () => Promise.resolve(JSON.stringify({ results: [] }))
-  });
-});
-
-
-test('parallel title lookup prefers a stronger candidate within the confidence window', async () => {
-  const api = loadInternals(url => {
-    const term = new URL(url).searchParams.get('term');
-    if (term === 'Primary Title') {
-      return new Promise(resolve => setTimeout(() => resolve({
-        ok: true,
-        text: () => Promise.resolve(JSON.stringify({
-          results: [{ id: 777, title: 'Primary Title', type: 'MOVIE', year: '2021' }]
-        }))
-      }), 45));
-    }
-    if (term === 'Original Title') {
-      return Promise.resolve({
-        ok: true,
-        text: () => Promise.resolve(JSON.stringify({
-          results: [{ id: 778, title: 'Original Title Extended', type: 'MOVIE', year: '2021' }]
-        }))
-      });
-    }
-    throw new Error('Unexpected URL: ' + term);
-  });
-
-  const result = await api.searchCinemaBoxTitles(
-    'Primary Title',
-    'Original Title',
-    'movie',
-    '2021',
-    Date.now() + 10000
-  );
-
-  assert.equal(result.id, 777,
-    'the exact primary-title candidate should beat an earlier fuzzy alternate match');
-});
-
-test('localized and original title searches start concurrently', async () => {
-  let release;
-  const gate = new Promise(resolve => { release = resolve; });
-  const startedTerms = [];
-  const api = loadInternals(url => {
-    const term = new URL(url).searchParams.get('term');
-    startedTerms.push(term);
-    return gate.then(() => ({
-      ok: true,
-      text: () => Promise.resolve(JSON.stringify({
-        results: [{ id: term, title: term, type: 'MOVIE', year: '2020' }]
-      }))
-    }));
-  });
-
-  const pending = api.searchCinemaBoxTitles(
-    'The Matrix',
-    'ماتريكس',
-    'movie',
-    '2020',
-    Date.now() + 10000
-  );
-
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(startedTerms.sort(), ['The Matrix', 'ماتريكس'].sort(),
-    'both title queries should be in flight before either response resolves');
-
-  release();
-  const match = await pending;
-  assert.equal(match.title, 'The Matrix',
-    'the primary title should win an equal-confidence tie');
 });
 
 

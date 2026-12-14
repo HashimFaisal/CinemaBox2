@@ -41,6 +41,13 @@ async function runPlugin(mockFetch, input) {
   }
 }
 
+// The ID map (CinemaBox_Library branch "idmap"): shard files keyed by id.
+function idMap(url, rows) {
+  const m = /\/idmap\/(imdb\/\d\d|tmdb\/(?:movie|tv)\/\d\d)\.json$/.exec(url);
+  if (!m) return null;
+  return response(rows[m[1]] || {});
+}
+
 function metadataResponse(type) {
   return response({
     meta: {
@@ -53,8 +60,9 @@ function metadataResponse(type) {
 
 test('bundled Nuvio entrypoint keeps Internet Archive disabled by default', async function () {
   const result = await runPlugin(function (url) {
-    if (url.startsWith('https://v3-cinemeta.strem.io/meta/movie/')) return metadataResponse('movie');
-    if (url.startsWith('https://cinema.albox.co/api/v4/search?')) return response({ results: [] });
+    const mapped = idMap(url, {});
+    if (mapped) return mapped;
+    if (url.includes('/_cbx/xref/')) return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
     if (url.startsWith('https://archive.org/')) throw new Error('Internet Archive must remain opt-in until live result quality and playback are verified');
     throw new Error('Unexpected URL in disabled-fallback test: ' + url);
   }, { tmdbId: IMDB_ID, mediaType: 'movie' });
@@ -64,12 +72,9 @@ test('bundled Nuvio entrypoint keeps Internet Archive disabled by default', asyn
 
 test('bundled Nuvio entrypoint does not invoke movie-only Internet Archive for series', async function () {
   const result = await runPlugin(function (url) {
-    if (url.startsWith('https://v3-cinemeta.strem.io/meta/series/')) {
-      return metadataResponse('series');
-    }
-    if (url.startsWith('https://cinema.albox.co/api/v4/search?')) {
-      return response({ results: [] });
-    }
+    const mapped = idMap(url, {});
+    if (mapped) return mapped;
+    if (url.includes('/_cbx/xref/')) return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
     if (url.startsWith('https://archive.org/')) {
       throw new Error('Internet Archive must not be queried for series');
     }
@@ -82,14 +87,8 @@ test('bundled Nuvio entrypoint does not invoke movie-only Internet Archive for s
 
 test('bundled Nuvio entrypoint skips Internet Archive when CinemaBox returns a valid movie stream', async function () {
   const result = await runPlugin(function (url) {
-    if (url.startsWith('https://v3-cinemeta.strem.io/meta/movie/')) {
-      return metadataResponse('movie');
-    }
-    if (url.startsWith('https://cinema.albox.co/api/v4/search?')) {
-      return response({
-        results: [{ id: 12345, type: 'movie', title: TITLE, year: '1920' }]
-      });
-    }
+    const mapped = idMap(url, { 'imdb/32': { tt98765432: [12345, 'movie', 0] } });
+    if (mapped) return mapped;
     if (url === 'https://cinema.albox.co/api/v4/shows/shows/dynamic/12345') {
       return response({ post_info: { episode_id: 67890 } });
     }
@@ -109,12 +108,12 @@ test('bundled Nuvio entrypoint skips Internet Archive when CinemaBox returns a v
   assert.equal(result.calls.some(function (url) { return url.startsWith('https://archive.org/'); }), false);
 });
 
-test('bundled Nuvio entrypoint uses supplied metadata when TMDB lookup is unavailable', async function () {
+test('an id missing from the ID map gets no stream: no TMDB request, no title search', async function () {
   const result = await runPlugin(function (url) {
-    if (url.startsWith('https://cinema.albox.co/api/v4/search?')) return response({ results: [] });
-    if (url.startsWith('https://api.themoviedb.org/')) throw new Error('TMDB must not be queried when Nuvio supplied metadata');
-    if (url.startsWith('https://archive.org/')) throw new Error('Internet Archive is disabled by default');
-    throw new Error('Unexpected URL in supplied-metadata test: ' + url);
+    const mapped = idMap(url, {});
+    if (mapped) return mapped;
+    if (url.includes('/_cbx/xref/')) return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    throw new Error('Unexpected URL in unmapped-id test: ' + url);
   }, {
     tmdbId: '123456',
     mediaType: 'movie',
@@ -122,17 +121,16 @@ test('bundled Nuvio entrypoint uses supplied metadata when TMDB lookup is unavai
   });
   assert.deepEqual(result.streams, []);
   assert.equal(result.calls.some(function (url) { return url.startsWith('https://api.themoviedb.org/'); }), false);
-  assert.ok(result.calls.some(function (url) { return url.startsWith('https://cinema.albox.co/api/v4/search?'); }));
+  assert.equal(result.calls.some(function (url) { return /\/api\/v4\/search\?/.test(url); }), false);
+  assert.ok(result.calls.some(function (url) { return url.endsWith('/idmap/tmdb/movie/56.json'); }));
 });
-
 
 test('bundled entrypoint uses the dedicated season-player API and forwards supplied app headers', async function () {
   const receivedHeaders = [];
   const result = await runPlugin(function (url, options) {
     receivedHeaders.push(options && options.headers || {});
-    if (url.startsWith('https://cinema.albox.co/api/v4/search?')) {
-      return response({ results: [{ id: 765, type: 'TV', title: TITLE, year: '2020' }] });
-    }
+    const mapped = idMap(url, { 'tmdb/tv/65': { 765: [765, 0] } });
+    if (mapped) return mapped;
     if (url === 'https://cinema.albox.co/api/v4/shows/shows/dynamic/765') {
       return response({
         post_info: { id: 765, title: TITLE, season_number: 1, current_season_id: 'season-1' },
@@ -200,13 +198,18 @@ test('bundled entrypoint uses the dedicated season-player API and forwards suppl
 
 test('bundled entrypoint retries the secondary API host after primary host transport failure', async function () {
   const result = await runPlugin(function (url) {
-    if (url.startsWith('https://cinema.albox.co/api/v4/search?')) {
+    const mapped = idMap(url, { 'tmdb/movie/65': { 765: [4321, 0] } });
+    if (mapped) return mapped;
+    if (url.startsWith('https://cinema.albox.co/api/v4/')) {
       return Promise.resolve({
         ok: false, status: 503, text: async function () { return 'upstream unavailable'; }
       });
     }
-    if (url.startsWith('https://pucinema.albox.co/api/v4/search?')) {
-      return response({ results: [] });
+    if (url === 'https://pucinema.albox.co/api/v4/shows/shows/dynamic/4321') {
+      return response({ post_info: { episode_id: 99 } });
+    }
+    if (url === 'https://pucinema.albox.co/api/v4/shows/episodes/player/99') {
+      return response({ videos: [{ url: 'https://cdn.example.test/secondary.mp4', quality: '720p' }] });
     }
     throw new Error('Unexpected URL in secondary-host integration test: ' + url);
   }, {
@@ -215,6 +218,6 @@ test('bundled entrypoint retries the secondary API host after primary host trans
     meta: { name: 'Secondary Host Test Film', original_name: 'Secondary Host Test Film' }
   });
 
-  assert.deepEqual(result.streams, []);
-  assert.ok(result.calls.some(url => url.startsWith('https://pucinema.albox.co/api/v4/search?')));
+  assert.equal(result.streams.length, 1);
+  assert.ok(result.calls.some(url => url === 'https://pucinema.albox.co/api/v4/shows/shows/dynamic/4321'));
 });
