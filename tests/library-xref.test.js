@@ -100,10 +100,12 @@ test('Arabic series with an IMDb id resolve through the library instead of the E
   assert.ok(calls.some((u) => u.includes('/shows/shows/dynamic/21289')), 'reads the CinemaBox title');
 });
 
-test('prefixed tmdb: ids still query TMDB with the bare number after a library miss', async () => {
+test('an id neither the ID map nor the library knows gets no stream: no TMDB, no title search', async () => {
   const calls = await runEntry({ tmdbId: 'tmdb:1396', mediaType: 'tv', season: 1, episode: 1 }, () => null);
+  assert.ok(calls.some((u) => u.endsWith('/idmap/tmdb/tv/96.json')), 'the ID map receives the numeric id');
   assert.ok(calls.some((u) => u.endsWith('/_cbx/xref/tmdb/tv/1396.json')));
-  assert.ok(calls.some((u) => /themoviedb\.org\/3\/tv\/1396\?/.test(u)), 'TMDB receives the numeric id');
+  assert.ok(!calls.some((u) => /themoviedb\.org/.test(u)), 'no TMDB request');
+  assert.ok(!calls.some((u) => /\/api\/v4\/search\?/.test(u)), 'no title search');
 });
 
 test('xref season ids open a season CinemaBox hides outside Iraq', async () => {

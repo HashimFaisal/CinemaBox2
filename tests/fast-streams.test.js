@@ -43,6 +43,7 @@ function load(route, clock) {
 }
 
 function movieRoute(url) {
+  if (url.endsWith('/idmap/imdb/96.json')) return response(200, { tt4154796: [3413, 'movie', 0] });
   if (url.includes('/_cbx/xref/imdb/tt4154796.json')) return response(200, { id: 'cbx_3413', type: 'movie' });
   if (url.includes('/_cbx/sync/next.json')) return response(200, { page: 1, wanted: [] });
   if (url.includes('/search?type=SERIES')) return response(200, { results: [] });
@@ -59,25 +60,26 @@ test('no library sync request is made while opening a title', async () => {
   assert.ok(!calls.some((c) => c.url.includes('/_cbx/sync/')));
 });
 
-test('no background sync: a movie costs exactly xref, details and player', async () => {
+test('no background sync: a movie costs exactly the ID map, details and player', async () => {
   const { getStreams, calls } = load(movieRoute);
   const streams = await getStreams({ tmdbId: 'tt4154796', mediaType: 'movie' });
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(streams.length, 3);
   assert.deepEqual(calls.map((c) => c.url.replace(/^https:\/\/[^/]+/, '')), [
-    '/_cbx/xref/imdb/tt4154796.json?type=movie',
+    '/HashimFaisal/CinemaBox_Library/idmap/imdb/96.json',
     '/api/v4/shows/shows/dynamic/3413',
     '/api/v4/shows/episodes/player/777'
   ]);
 });
 
-test('library lookup stops at the first hit', async () => {
+test('ID map lookup stops at the first hit (IMDb id first)', async () => {
   const { getStreams, calls } = load(async (url) => {
     if (url.includes('/_cbx/xref/imdb/tt4154796.json')) return response(200, { id: 'cbx_3413', type: 'movie' });
     return movieRoute(url);
   });
   await getStreams({ tmdbId: '299534', imdbId: 'tt4154796', mediaType: 'movie' });
-  assert.equal(calls.filter((c) => c.url.includes('/_cbx/xref/')).length, 1);
+  assert.deepEqual(calls.filter((c) => c.url.includes('/idmap/')).map((c) => c.url.replace(/^.*\/idmap\//, '')), ['imdb/96.json']);
+  assert.equal(calls.filter((c) => c.url.includes('/_cbx/xref/')).length, 0);
 });
 
 test('the IMDb library id still wins when both ids are known', async () => {
