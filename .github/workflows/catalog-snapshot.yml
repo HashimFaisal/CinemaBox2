@@ -1,0 +1,44 @@
+name: Build GitHub catalog snapshot
+
+on:
+  push:
+    branches: [main, feat/github-catalog-snapshots]
+    paths:
+      - "scripts/build-catalog-snapshot.mjs"
+      - ".github/workflows/catalog-snapshot.yml"
+  schedule:
+    - cron: "19 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: github-catalog-snapshot
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build from CinemaBox API (no Cloudflare)
+        run: node scripts/build-catalog-snapshot.mjs
+      - name: Commit updated snapshot
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add catalog-data/
+          if git diff --cached --quiet; then
+            echo "Catalog snapshot unchanged."
+            exit 0
+          fi
+          git commit -m "chore: refresh CinemaBox catalog snapshot"
+          git push origin "HEAD:${{ github.ref_name }}"
