@@ -122,7 +122,7 @@ async function main() {
       const pages = [first, ...(extraPages.get(id) || []).sort((a, b) => a.page - b.page)];
       items = pages.flatMap((page) => page.results);
     }
-    items = uniqueItems(items);
+    items = first ? uniqueItems(items) : items;
     const file = `sections/${id}.json`;
     fs.writeFileSync(path.join(TMP, file), JSON.stringify({
       schemaVersion: 1,
