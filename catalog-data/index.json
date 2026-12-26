@@ -1,0 +1,156 @@
+{
+  "schemaVersion": 1,
+  "source": "CinemaBox API",
+  "generatedAt": "2026-12-26T14:50:15.605Z",
+  "pageSize": 100,
+  "sectionCount": 14,
+  "sections": [
+    {
+      "id": 144,
+      "title": "Featured",
+      "sectionType": "featured",
+      "linker": null,
+      "itemCount": 11,
+      "paginated": false,
+      "path": "sections/144.json"
+    },
+    {
+      "id": 261,
+      "title": "أفلام رأس السنة",
+      "sectionType": "normalPoster",
+      "linker": {
+        "type": "SECTIONS",
+        "id": 261
+      },
+      "itemCount": 79,
+      "paginated": true,
+      "path": "sections/261.json"
+    },
+    {
+      "id": 110,
+      "title": "الاصناف",
+      "sectionType": "genres",
+      "linker": null,
+      "itemCount": 12,
+      "paginated": false,
+      "path": "sections/110.json"
+    },
+    {
+      "id": 98,
+      "title": "مسلسلات مميزة ",
+      "sectionType": "posterWithDescription",
+      "linker": null,
+      "itemCount": 3,
+      "paginated": false,
+      "path": "sections/98.json"
+    },
+    {
+      "id": 103,
+      "title": "مجموعات ",
+      "sectionType": "collection",
+      "linker": {
+        "type": "COLLECTIONS",
+        "id": 0
+      },
+      "itemCount": 71,
+      "paginated": true,
+      "path": "sections/103.json"
+    },
+    {
+      "id": 112,
+      "title": "أفلام يجب مشاهدتها",
+      "sectionType": "circlePoster",
+      "linker": null,
+      "itemCount": 11,
+      "paginated": false,
+      "path": "sections/112.json"
+    },
+    {
+      "id": 104,
+      "title": "أفلام",
+      "sectionType": "normalPoster",
+      "linker": {
+        "type": "SUBCATEGORIES",
+        "id": 18
+      },
+      "itemCount": 10000,
+      "paginated": true,
+      "path": "sections/104.json"
+    },
+    {
+      "id": 105,
+      "title": "مسلسلات",
+      "sectionType": "normalPoster",
+      "linker": {
+        "type": "SUBCATEGORIES",
+        "id": 20
+      },
+      "itemCount": 10000,
+      "paginated": true,
+      "path": "sections/105.json"
+    },
+    {
+      "id": 101,
+      "title": "مسلسلات يجب مشاهدتها",
+      "sectionType": "circlePoster",
+      "linker": null,
+      "itemCount": 12,
+      "paginated": false,
+      "path": "sections/101.json"
+    },
+    {
+      "id": 106,
+      "title": "أنمي",
+      "sectionType": "normalPoster",
+      "linker": {
+        "type": "CATEGORY_SHOWS",
+        "id": 8
+      },
+      "itemCount": 2809,
+      "paginated": true,
+      "path": "sections/106.json"
+    },
+    {
+      "id": 118,
+      "title": "افضل الانميات",
+      "sectionType": "popular",
+      "linker": null,
+      "itemCount": 3,
+      "paginated": false,
+      "path": "sections/118.json"
+    },
+    {
+      "id": 107,
+      "title": "البرامج التلفزيونية",
+      "sectionType": "normalPoster",
+      "linker": {
+        "type": "SUBCATEGORIES",
+        "id": 9
+      },
+      "itemCount": 1830,
+      "paginated": true,
+      "path": "sections/107.json"
+    },
+    {
+      "id": 108,
+      "title": "كارتون",
+      "sectionType": "normalPoster",
+      "linker": {
+        "type": "CATEGORY_SHOWS",
+        "id": 39
+      },
+      "itemCount": 1280,
+      "paginated": true,
+      "path": "sections/108.json"
+    },
+    {
+      "id": 109,
+      "title": "نجوم الشهر",
+      "sectionType": "actorArtWork",
+      "linker": null,
+      "itemCount": 9,
+      "paginated": false,
+      "path": "sections/109.json"
+    }
+  ]
+}
