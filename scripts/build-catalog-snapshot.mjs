@@ -116,34 +116,40 @@ async function main() {
 
   for (const section of home.sections) {
     const id = Number(section.id);
-    let items = Array.isArray(section.data) ? section.data : [];
     const first = firstPages.get(id);
-    if (first) {
-      const pages = [first, ...(extraPages.get(id) || []).sort((a, b) => a.page - b.page)];
-      items = pages.flatMap((page) => page.results);
+    const sourcePages = first
+      ? [first, ...(extraPages.get(id) || []).sort((a, b) => a.page - b.page)]
+      : [{ results: Array.isArray(section.data) ? section.data : [] }];
+    const pageFiles = [];
+    let itemCount = 0;
+
+    for (let i = 0; i < sourcePages.length; i++) {
+      const items = first ? uniqueItems(sourcePages[i].results) : sourcePages[i].results;
+      const pagePath = `sections/${id}/page-${String(i + 1).padStart(3, "0")}.json`;
+      fs.mkdirSync(path.dirname(path.join(TMP, pagePath)), { recursive: true });
+      fs.writeFileSync(path.join(TMP, pagePath), JSON.stringify({
+        schemaVersion: 1,
+        generatedAt,
+        sectionId: id,
+        page: i + 1,
+        pageSize: PAGE_SIZE,
+        itemCount: items.length,
+        items,
+      }));
+      pageFiles.push(pagePath);
+      itemCount += items.length;
     }
-    items = first ? uniqueItems(items) : items;
-    const file = `sections/${id}.json`;
-    fs.writeFileSync(path.join(TMP, file), JSON.stringify({
-      schemaVersion: 1,
-      generatedAt,
-      section: {
-        id,
-        title: String(section.title || ""),
-        sectionType: String(section.section_type || ""),
-        linker: section.linker || null,
-      },
-      itemCount: items.length,
-      items,
-    }));
+
     index.sections.push({
       id,
       title: String(section.title || ""),
       sectionType: String(section.section_type || ""),
       linker: section.linker || null,
-      itemCount: items.length,
+      itemCount,
+      pageCount: pageFiles.length,
       paginated: Boolean(first),
-      path: file,
+      pagePathTemplate: `sections/${id}/page-{page}.json`,
+      pages: pageFiles,
     });
   }
 
@@ -158,9 +164,9 @@ async function main() {
     "Movie and series details are intentionally fetched directly by the app; this snapshot stores catalog rows only.",
     "The app should cache these rows locally (Room/SQLite) and use the live API when a detail is missing or needs refresh.",
     "",
-    "- `index.json`: section directory and metadata",
+    "- `index.json`: section directory, page counts, and page paths",
     "- `home.json`: original home response",
-    "- `sections/{id}.json`: complete section rows where pagination is available; otherwise the home rows",
+    "- `sections/{id}/page-NNN.json`: one page per file; fetch page 1 for home and later pages only when needed",
     "",
     "No Cloudflare, D1, R2, KV, Worker, or separate server is used by this builder.",
     "",
