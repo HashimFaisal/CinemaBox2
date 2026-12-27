@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "source": "CinemaBox API",
-  "generatedAt": "2026-12-26T14:54:09.503Z",
+  "generatedAt": "2026-12-27T10:22:39.399Z",
   "pageSize": 100,
   "sectionCount": 14,
   "sections": [
@@ -431,7 +431,7 @@
         "type": "CATEGORY_SHOWS",
         "id": 39
       },
-      "itemCount": 1280,
+      "itemCount": 1281,
       "pageCount": 13,
       "paginated": true,
       "pagePathTemplate": "sections/108/page-{page}.json",
