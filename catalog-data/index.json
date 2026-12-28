@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "source": "CinemaBox API",
-  "generatedAt": "2026-12-27T10:22:39.399Z",
+  "generatedAt": "2026-12-28T11:38:04.470Z",
   "pageSize": 100,
   "sectionCount": 14,
   "sections": [
@@ -340,7 +340,7 @@
         "type": "CATEGORY_SHOWS",
         "id": 8
       },
-      "itemCount": 2809,
+      "itemCount": 2810,
       "pageCount": 29,
       "paginated": true,
       "pagePathTemplate": "sections/106/page-{page}.json",
@@ -397,7 +397,7 @@
         "type": "SUBCATEGORIES",
         "id": 9
       },
-      "itemCount": 1830,
+      "itemCount": 1831,
       "pageCount": 19,
       "paginated": true,
       "pagePathTemplate": "sections/107/page-{page}.json",
@@ -431,7 +431,7 @@
         "type": "CATEGORY_SHOWS",
         "id": 39
       },
-      "itemCount": 1281,
+      "itemCount": 1282,
       "pageCount": 13,
       "paginated": true,
       "pagePathTemplate": "sections/108/page-{page}.json",
