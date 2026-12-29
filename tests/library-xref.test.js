@@ -30,7 +30,7 @@ test('a known IMDb id resolves to the CinemaBox title; the answer is cached', as
   const api = load((url) => { urls.push(url); return json({ cbx: 21315, id: 'cbx_21315', type: 'series' }); });
   assert.equal(await api.resolveLibraryId(['tt0903747'], 'series', Date.now() + 30000), 'cbx_21315');
   assert.equal(await api.resolveLibraryId(['tt0903747'], 'series', Date.now() + 30000), 'cbx_21315');
-  assert.deepEqual(urls, ['https://cinemabox-library.pages.dev/_cbx/xref/imdb/tt0903747.json?type=series']);
+  assert.deepEqual(urls, ['https://cinemabox-library.vercel.app/_cbx/xref/imdb/tt0903747.json?type=series']);
 });
 
 test('misses, type mismatches, errors and slow answers fall back (null)', async () => {
