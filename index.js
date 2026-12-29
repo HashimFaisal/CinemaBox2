@@ -260,7 +260,7 @@ const FALLBACK_BASES = ['https://pucinema.albox.co/api/v4'];
 // to Iraqi networks; the addon runs outside Iraq. When this plugin sees the season
 // list it sends the season ids (show id + season ids only, nothing about the user)
 // so the addon can list all seasons. The addon verifies every id with CinemaBox.
-const LIBRARY_REPORT_URL = 'https://cinemabox-library.pages.dev/_cbx/report/';
+const LIBRARY_REPORT_URL = 'https://cinemabox-library-cinema-box.vercel.app/_cbx/report/';
 const ORIGINAL_CATALOG_REPORT_URL = 'https://original-catalog.hashimxcxc.workers.dev/_oc/report/';
 var reportedSeasonLists = Object.create(null);
 
@@ -428,7 +428,7 @@ function resolveMappedId(ids, type, deadline) {
   });
 }
 
-const LIBRARY_XREF_URL = 'https://cinemabox-library.pages.dev/_cbx/xref/';
+const LIBRARY_XREF_URL = 'https://cinemabox-library-cinema-box.vercel.app/_cbx/xref/';
 const LIBRARY_XREF_TIMEOUT_MS = 1500;
 var libraryXrefCache = Object.create(null);
 
