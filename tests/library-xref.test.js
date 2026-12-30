@@ -50,7 +50,7 @@ test('misses, type mismatches, errors and slow answers fall back (null)', async 
   assert.equal(await late.resolveLibraryId(['tt0903747'], 'movie', Date.now() + 1000), null, 'no lookup when the budget is nearly spent');
 });
 
-test('getStreams plays the library title directly: no TMDB lookup, no title search', async () => {
+test('getStreams plays the library title first; other copies by name only after it fails', async () => {
   const calls = [];
   const sandbox = {
     URL, setTimeout, clearTimeout, module: { exports: {} }, TMDB_API_KEY: 'k', console: { log() {}, error() {} },
@@ -64,9 +64,12 @@ test('getStreams plays the library title directly: no TMDB lookup, no title sear
   vm.runInNewContext(source, sandbox, { filename: 'index.js' });
   await sandbox.module.exports.getStreams({ tmdbId: '1396', mediaType: 'tv', season: 1, episode: 1 });
   assert.ok(calls[0].endsWith('/_cbx/xref/tmdb/tv/1396.json') || calls.some((u) => u.endsWith('/_cbx/xref/tmdb/tv/1396.json')));
-  assert.ok(!calls.some((u) => u.includes('themoviedb.org')), 'no TMDB request');
-  assert.ok(!calls.some((u) => /\/api\/v4\/search\?/.test(u)), 'no title search');
-  assert.ok(calls.some((u) => u.includes('/shows/shows/dynamic/21315')), 'reads the CinemaBox title');
+  const read = calls.findIndex((u) => u.includes('/shows/shows/dynamic/21315'));
+  assert.ok(read >= 0, 'reads the CinemaBox title');
+  const tmdb = calls.findIndex((u) => u.includes('themoviedb.org'));
+  const search = calls.findIndex((u) => /\/api\/v4\/search\?/.test(u));
+  assert.ok(tmdb < 0 || tmdb > read, 'no TMDB request before the library title was tried');
+  assert.ok(search < 0 || search > read, 'no title search before the library title was tried');
 });
 
 function runEntry(args, responder) {

@@ -1,8 +1,8 @@
 {
   "id": "cinemabox",
   "name": "CinemaBox",
-  "version": "2.9.2",
-  "description": "Cinema Box direct movie and TV episode streams. Works with titles from every library (ID map + strict name search).",
+  "version": "2.10.0",
+  "description": "Cinema Box direct movie and TV episode streams. Works with every library: IMDb, TMDB, TVDB, Kitsu, MAL and AniList ids.",
   "author": "Community",
   "logo": "https://cinema.albox.co/favicon.ico",
   "contentLanguage": [
@@ -14,7 +14,7 @@
       "id": "cinemabox",
       "name": "CinemaBox",
       "description": "Cinema Box movie and series sources",
-      "version": "2.9.2",
+      "version": "2.10.0",
       "filename": "index.js",
       "supportedTypes": [
         "movie",

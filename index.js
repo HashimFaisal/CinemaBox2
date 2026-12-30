@@ -496,6 +496,88 @@ function plainFetchJson(url) {
     .catch(function () { return null; });
 }
 
+// Names (and year) of a title from any id a library may send: IMDb, TMDB,
+// TVDB, Kitsu, MyAnimeList, AniList. CinemaBox is then searched by name.
+function idOfScheme(candidates, re) {
+  for (var i = 0; i < candidates.length; i++) {
+    var m = re.exec(String(candidates[i]));
+    if (m) return m[1];
+  }
+  return null;
+}
+
+function tmdbFind(ext, source, kind) {
+  return plainFetchJson(SEARCH_TMDB + '/find/' + ext + '?external_source=' + source + '&api_key=' + SEARCH_TMDB_KEY).then(function (d) {
+    var list = d && (kind === 'tv' ? d.tv_results : d.movie_results);
+    return list && list[0] ? list[0].id : null;
+  });
+}
+
+// "Title Season 2" / "Title 2nd Season" / "Title Part 2" -> 2 (anime entries).
+function seasonFromName(name) {
+  var m = /\b(?:season|s)\s*(\d{1,2})\b/i.exec(name) || /\b(\d{1,2})(?:st|nd|rd|th)\s+season\b/i.exec(name) || /\bpart\s*(\d{1,2})\b/i.exec(name);
+  return m ? Number(m[1]) : null;
+}
+
+function stripSeason(name) {
+  return String(name || '').replace(/\s*[:\-]?\s*(?:season\s*\d{1,2}|\d{1,2}(?:st|nd|rd|th)\s+season|part\s*\d{1,2})\b.*$/i, '').trim();
+}
+
+function animeNamesFor(candidates) {
+  var kitsu = idOfScheme(candidates, /^kitsu:(\d+)$/i);
+  var mal = idOfScheme(candidates, /^mal:(\d+)$/i);
+  var anilist = idOfScheme(candidates, /^anilist:(\d+)$/i);
+  function pack(list, year, kindHint) {
+    var names = [], season = null;
+    list.forEach(function (n) {
+      if (!n) return;
+      season = season || seasonFromName(n);
+      [n, stripSeason(n)].forEach(function (x) { if (x && names.indexOf(x) < 0) names.push(x); });
+    });
+    // A later season is dated by that season: the show itself started earlier.
+    return { names: names, year: season > 1 ? null : (year || null), season: season, kindHint: kindHint };
+  }
+  if (kitsu) {
+    return new Promise(function (resolve) {
+      resolve(fetch('https://kitsu.app/api/edge/anime/' + kitsu, { headers: { Accept: 'application/vnd.api+json' } }));
+    }).then(function (res) { return res && res.ok ? res.json() : null; }).catch(function () { return null; }).then(function (d) {
+      var a = d && d.data && d.data.attributes;
+      if (!a) return null;
+      var t = a.titles || {};
+      return pack([t.en, a.canonicalTitle, t.en_jp, t.en_us].concat(a.abbreviatedTitles || []), Number(String(a.startDate || '').slice(0, 4)) || null,
+        a.subtype === 'movie' ? 'movie' : 'series');
+    });
+  }
+  function aniList(field, id) {
+    return new Promise(function (resolve) {
+      resolve(fetch('https://graphql.anilist.co', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ query: 'query($id:Int){Media(' + field + ':$id,type:ANIME){title{english romaji} synonyms startDate{year} format}}', variables: { id: Number(id) } })
+      }));
+    }).then(function (res) { return res && res.ok ? res.json() : null; }).then(function (d) {
+      var a = d && d.data && d.data.Media;
+      if (!a) return null;
+      return pack([a.title && a.title.english, a.title && a.title.romaji].concat((a.synonyms || []).slice(0, 2)),
+        a.startDate && a.startDate.year, a.format === 'MOVIE' ? 'movie' : 'series');
+    }).catch(function () { return null; });
+  }
+  if (anilist) return aniList('id', anilist);
+  if (mal) {
+    // AniList knows MAL ids; Jikan (the MAL API) as a second source.
+    return aniList('idMal', mal).then(function (hit) {
+      if (hit) return hit;
+      return plainFetchJson('https://api.jikan.moe/v4/anime/' + mal).then(function (d) {
+        var a = d && d.data;
+        if (!a) return null;
+        return pack([a.title_english, a.title].concat((a.title_synonyms || []).slice(0, 2)),
+          a.year || Number(String(a.aired && a.aired.from || '').slice(0, 4)) || null, a.type === 'Movie' ? 'movie' : 'series');
+      });
+    });
+  }
+  return Promise.resolve(null);
+}
+
 function tmdbNamesFor(candidates, type, suppliedMeta) {
   var kind = type === 'series' ? 'tv' : 'movie';
   var tmdbId = null, imdbId = null;
@@ -505,24 +587,38 @@ function tmdbNamesFor(candidates, type, suppliedMeta) {
     var m = /^(?:tmdb:)?(\d+)$/i.exec(v);
     if (!tmdbId && m && Number(m[1]) > 0) tmdbId = Number(m[1]);
   });
-  var idPromise = tmdbId ? Promise.resolve(tmdbId) : (imdbId
-    ? plainFetchJson(SEARCH_TMDB + '/find/' + imdbId + '?external_source=imdb_id&api_key=' + SEARCH_TMDB_KEY).then(function (d) {
-        var list = d && (kind === 'tv' ? d.tv_results : d.movie_results);
-        return list && list[0] ? list[0].id : null;
-      })
-    : Promise.resolve(null));
+  var tvdbId = idOfScheme(candidates, /^tvdb:(\d+)$/i);
+  var idPromise = tmdbId ? Promise.resolve(tmdbId)
+    : imdbId ? tmdbFind(imdbId, 'imdb_id', kind)
+    : tvdbId ? tmdbFind(tvdbId, 'tvdb_id', kind)
+    : Promise.resolve(null);
   return idPromise.then(function (id) {
     var names = [];
     var year = suppliedMeta ? Number(yearOf(suppliedMeta.year)) || null : null;
     function add(n) { if (n && names.indexOf(n) < 0) names.push(n); }
     if (suppliedMeta) { add(suppliedMeta.name); add(suppliedMeta.original_name); }
-    if (!id) return { names: names, year: year };
+    if (!id) {
+      return animeNamesFor(candidates).then(function (anime) {
+        if (!anime) return { names: names, year: year };
+        anime.names.forEach(add);
+        return { names: names, year: anime.year || year, season: anime.season };
+      });
+    }
     var base = SEARCH_TMDB + '/' + kind + '/' + id + '?api_key=' + SEARCH_TMDB_KEY;
-    return Promise.all([plainFetchJson(base), plainFetchJson(base + '&language=ar')]).then(function (r) {
+    return Promise.all([
+      plainFetchJson(base + '&append_to_response=alternative_titles,translations'),
+      plainFetchJson(base + '&language=ar')
+    ]).then(function (r) {
       var en = r[0] || {}, ar = r[1] || {};
       add(en.title || en.name); add(en.original_title || en.original_name); add(ar.title || ar.name);
+      // Other official names (alternative titles and translations) catch the
+      // titles CinemaBox lists under another English, Turkish or Arabic name.
+      var alt = en.alternative_titles && (en.alternative_titles.titles || en.alternative_titles.results) || [];
+      alt.forEach(function (a) { if (/^(US|GB|TR|EG|SA|AE|IQ|KR|JP|CN)$/.test(a.iso_3166_1 || '')) add(a.title); });
+      var tr = en.translations && en.translations.translations || [];
+      tr.forEach(function (t) { if (/^(en|ar|tr)$/.test(t.iso_639_1 || '') && t.data) add(t.data.title || t.data.name); });
       year = Number(yearOf(en.release_date || en.first_air_date)) || year;
-      return { names: names, year: year };
+      return { names: names.slice(0, 14), year: year };
     });
   });
 }
@@ -530,50 +626,106 @@ function tmdbNamesFor(candidates, type, suppliedMeta) {
 function titleParts(title) {
   var t = String(title || '').replace(/\s*(مترجم|مدبلج)\s*$/, '');
   var parts = [t];
-  t.replace(/([^\s])-([\u0600-\u06ff])/g, '$1 - $2').replace(/([\u0600-\u06ff])-([^\s])/g, '$1 - $2').split(/\s+-\s+/).forEach(function (p) { if (p && p !== t) parts.push(p); });
-  return parts.map(normalizeTitle).filter(Boolean);
+  t.replace(/([^\s\u0600-\u06ff])\s*-\s*([\u0600-\u06ff])/g, '$1 - $2').replace(/([\u0600-\u06ff])\s*-\s*([^\s\u0600-\u06ff])/g, '$1 - $2').split(/\s+-\s+/).forEach(function (p) { if (p && p !== t) parts.push(p); });
+  return parts.map(matchKey).filter(Boolean);
 }
 
-function searchMatch(results, names, year, type) {
+// Normalized title without a leading article ("The Blood on Satan's Claw").
+function matchKey(value) {
+  return normalizeTitle(value).replace(/^(?:the|a|an)\s+/, '');
+}
+
+// Title before a subtitle ("Blades of the Guardians: Wind Rises..." -> "blades of the guardians").
+function mainKey(value) {
+  var t = String(value || '');
+  var i = t.search(/\s*[:：]\s*/);
+  return i > 2 ? matchKey(t.slice(0, i)) : '';
+}
+
+// Every CinemaBox result that is this title, best first. Exact names score
+// highest; "same main title + same year" (one side has a subtitle) is weaker.
+function searchMatches(results, names, year, type) {
   var want = type === 'series' ? 'SERIES' : 'MOVIE';
-  var wanted = names.map(normalizeTitle).filter(Boolean);
-  var best = null;
+  var wanted = names.map(matchKey).filter(Boolean);
+  var wantedMain = names.map(mainKey).filter(Boolean);
+  var found = [];
   (results || []).forEach(function (r) {
     if (String(r.type || '').toUpperCase() !== want) return;
     var parts = titleParts(r.title);
     var exact = parts.some(function (p) { return wanted.indexOf(p) >= 0; });
-    if (!exact) return;
     var ry = Number(r.year) > 1900 ? Number(r.year) : null;
+    var loose = false;
+    if (!exact) {
+      var rMain = mainKey(r.title);
+      loose = !!(year && ry === year) && parts.some(function (p) { return wantedMain.indexOf(p) >= 0; }) ||
+        !!(year && ry === year && rMain) && (wanted.indexOf(rMain) >= 0 || wantedMain.indexOf(rMain) >= 0);
+      if (!loose) return;
+    }
     if (year && ry) {
       // Series are often dated by a later season on CinemaBox.
       if (type === 'series' ? ry < year - 1 : Math.abs(ry - year) > 1) return;
     }
-    var score = (parts[0] && wanted.indexOf(parts[0]) >= 0 ? 2 : 1) + (year && ry === year ? 1 : 0) - (/مدبلج/.test(r.title || '') ? 1 : 0);
-    if (!best || score > best.score) best = { score: score, id: Number(r.id) };
+    var score = (exact ? (parts[0] && wanted.indexOf(parts[0]) >= 0 ? 4 : 3) : 1) + (year && ry === year ? 1 : 0) - (/مدبلج/.test(r.title || '') ? 1 : 0);
+    if (Number(r.id) > 0) found.push({ score: score, id: Number(r.id) });
   });
-  return best;
+  found.sort(function (a, b) { return b.score - a.score; });
+  return found;
 }
 
-function resolveBySearch(candidates, type, suppliedMeta, deadline) {
+function searchMatch(results, names, year, type) {
+  return searchMatches(results, names, year, type)[0] || null;
+}
+
+// CinemaBox search answers 500 now and then: try again before giving up.
+function searchCinemaBox(term, deadline) {
+  var tries = 0;
+  function attempt() {
+    return api('search?page_size=25&page_number=1&term=' + encodeURIComponent(term), deadline, 1).catch(function (error) {
+      tries++;
+      if (tries >= 3 || deadline - Date.now() < 12000) return null;
+      return new Promise(function (r) { setTimeout(r, 500 * tries); }).then(attempt);
+    });
+  }
+  return attempt();
+}
+
+// All CinemaBox copies of a title (ids "cbx_N"), best first; [] when none.
+function resolveAllBySearch(candidates, type, suppliedMeta, deadline) {
   var key = type + ':' + candidates.join(',');
   if (key in searchCache) return Promise.resolve(searchCache[key]);
   return tmdbNamesFor(candidates, type, suppliedMeta).then(function (info) {
-    if (!info.names.length) return null;
-    var names = info.names.slice(0, 4);
-    return names.reduce(function (prev, name) {
-      return prev.then(function (hit) {
-        if (hit) return hit;
-        if (deadline - Date.now() < 15000) return null;
-        return api('search?page_size=25&page_number=1&term=' + encodeURIComponent(name), deadline, 0).then(function (d) {
-          var m = searchMatch(d && d.results, info.names, info.year, type);
-          return m && m.id > 0 ? 'cbx_' + m.id : null;
-        }).catch(function () { return null; });
+    if (!info.names.length) return [];
+    // Search by the main names first; the match itself uses every name.
+    var terms = [];
+    info.names.forEach(function (n) {
+      [n, stripSeason(n)].forEach(function (x) { if (x && terms.indexOf(x) < 0) terms.push(x); });
+    });
+    terms = terms.slice(0, 5);
+    var found = {}, exact = false;
+    return terms.reduce(function (prev, term) {
+      return prev.then(function () {
+        // Stop at the first exact name match; a loose one keeps searching.
+        if (exact || deadline - Date.now() < 15000) return;
+        return searchCinemaBox(term, deadline).then(function (d) {
+          searchMatches(d && d.results, info.names, info.year, type).forEach(function (m) {
+            if (m.score >= 3) exact = true;
+            if (!found[m.id] || found[m.id] < m.score) found[m.id] = m.score;
+          });
+        });
       });
-    }, Promise.resolve(null));
-  }).then(function (id) {
-    searchCache[key] = id;
-    return id;
-  }).catch(function () { return null; });
+    }, Promise.resolve()).then(function () {
+      var ids = Object.keys(found).sort(function (a, b) { return found[b] - found[a]; }).map(function (id) { return 'cbx_' + id; });
+      if (info.season) ids.season = info.season;
+      return ids;
+    });
+  }).then(function (ids) {
+    if (ids.length) searchCache[key] = ids;
+    return ids;
+  }).catch(function () { return []; });
+}
+
+function resolveBySearch(candidates, type, suppliedMeta, deadline) {
+  return resolveAllBySearch(candidates, type, suppliedMeta, deadline).then(function (ids) { return ids[0] || null; });
 }
 
 var requestHeadersByDeadline = Object.create(null);
@@ -2064,6 +2216,24 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
       if (args.episode == null) args.episode = Number(embeddedEpisode[3]);
       rawId = embeddedEpisode[1];
     }
+    // tvdb:N:S:E, and anime ids with only an episode: kitsu:N:E / mal:N:E / anilist:N:E.
+    var otherEpisode = rawId.match(/^(tvdb:\d+):(\d+):(\d+)$/i);
+    if (otherEpisode) {
+      if (args.season == null) args.season = Number(otherEpisode[2]);
+      if (args.episode == null) args.episode = Number(otherEpisode[3]);
+      rawId = otherEpisode[1];
+    }
+    var animeEpisode = rawId.match(/^((?:kitsu|mal|anilist):\d+):(\d+)$/i);
+    if (animeEpisode) {
+      if (args.episode == null) args.episode = Number(animeEpisode[2]);
+      rawId = animeEpisode[1];
+      args.animeSeason = args.season == null;
+      if (args.season == null) args.season = 1;
+    }
+    if (/^(?:kitsu|mal|anilist):\d+$/i.test(rawId) && args.season == null && args.episode != null) {
+      args.season = 1;
+      args.animeSeason = true;
+    }
     // Error-level marker makes plugin invocation distinguishable from player-only logs.
     console.error('[CINEMABOX RUNTIME]', JSON.stringify({
       stage: 'start',
@@ -2156,6 +2326,25 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
         year: args.year || args.releaseDate || args.release_date || ''
       };
     }
+    // Several CinemaBox copies of one title: the next copy when one has no streams.
+    function runCopies(ids, skip) {
+      var list = ids.filter(function (id) { return id !== skip; }).slice(0, 3);
+      return list.reduce(function (prev, id, i) {
+        return prev.then(function (streams) {
+          if (streams && streams.length) return streams;
+          if (i > 0 && deadline - Date.now() < 15000) return streams || [];
+          if (i > 0) console.log('[NEXT COPY]', id);
+          rawId = id;
+          return run(null, suppliedMeta);
+        });
+      }, Promise.resolve(null)).then(function (streams) { return streams || []; });
+    }
+    function otherCopies(triedId) {
+      if (deadline - Date.now() < 20000) return [];
+      return resolveAllBySearch(candidates, oldType, suppliedMeta, deadline).then(function (ids) {
+        return ids.some(function (id) { return id !== triedId; }) ? runCopies(ids, triedId) : [];
+      });
+    }
     if (/^cbx_\d+$/i.test(rawId)) return run(null, suppliedMeta);
 
     // Match by id only: the ID map (IMDb id, then TMDB id), then the live
@@ -2168,19 +2357,20 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
       if (mapped.id) {
         console.log('[ID MAP]', mapped.via, '->', mapped.id);
         rawId = mapped.id;
-        return run(null, suppliedMeta);
+        return run(null, suppliedMeta).then(function (streams) { return streams.length ? streams : otherCopies(mapped.id); });
       }
       return resolveLibraryId(candidates, oldType, deadline).then(function (libraryId) {
         if (libraryId) {
           console.log('[LIBRARY XREF]', candidates.join(','), '->', libraryId);
           rawId = libraryId;
-          return run(null, suppliedMeta);
+          return run(null, suppliedMeta).then(function (streams) { return streams.length ? streams : otherCopies(libraryId); });
         }
-        return resolveBySearch(candidates, oldType, suppliedMeta, deadline).then(function (searchId) {
-          if (searchId) {
-            console.log('[NAME SEARCH]', candidates.join(','), '->', searchId);
-            rawId = searchId;
-            return run(null, suppliedMeta);
+        return resolveAllBySearch(candidates, oldType, suppliedMeta, deadline).then(function (ids) {
+          if (ids.length) {
+            console.log('[NAME SEARCH]', candidates.join(','), '->', ids.join(','));
+            // Anime ids name one season ("... Season 2"): use it when the app sent none.
+            if (args.animeSeason && ids.season) args.season = ids.season;
+            return runCopies(ids);
           }
           diagnostic('id_map', mapped.reachable ? 'NOT_ON_CINEMABOX' : 'ID_MAP_UNAVAILABLE', oldType, candidates.join(','));
           console.log('[SKIP STREAMS]', 'reason: id-not-in-map', 'ids:', candidates.join(','));
