@@ -30,7 +30,7 @@ test('a known IMDb id resolves to the CinemaBox title; the answer is cached', as
   const api = load((url) => { urls.push(url); return json({ cbx: 21315, id: 'cbx_21315', type: 'series' }); });
   assert.equal(await api.resolveLibraryId(['tt0903747'], 'series', Date.now() + 30000), 'cbx_21315');
   assert.equal(await api.resolveLibraryId(['tt0903747'], 'series', Date.now() + 30000), 'cbx_21315');
-  assert.deepEqual(urls, ['https://cinemabox-library-cinema-box.vercel.app/_cbx/xref/imdb/tt0903747.json?type=series']);
+  assert.deepEqual(urls, ['https://hashimfaisal.github.io/CinemaBox_Library/_cbx/xref/imdb/tt0903747.json?type=series']);
 });
 
 test('misses, type mismatches, errors and slow answers fall back (null)', async () => {
@@ -100,12 +100,11 @@ test('Arabic series with an IMDb id resolve through the library instead of the E
   assert.ok(calls.some((u) => u.includes('/shows/shows/dynamic/21289')), 'reads the CinemaBox title');
 });
 
-test('an id neither the ID map nor the library knows gets no stream: no TMDB, no title search', async () => {
+test('an id neither the ID map nor the library knows falls back to name search', async () => {
   const calls = await runEntry({ tmdbId: 'tmdb:1396', mediaType: 'tv', season: 1, episode: 1 }, () => null);
   assert.ok(calls.some((u) => u.endsWith('/idmap/tmdb/tv/96.json')), 'the ID map receives the numeric id');
   assert.ok(calls.some((u) => u.endsWith('/_cbx/xref/tmdb/tv/1396.json')));
-  assert.ok(!calls.some((u) => /themoviedb\.org/.test(u)), 'no TMDB request');
-  assert.ok(!calls.some((u) => /\/api\/v4\/search\?/.test(u)), 'no title search');
+  assert.ok(calls.some((u) => /themoviedb\.org/.test(u)), 'TMDB names for the name search');
 });
 
 test('xref season ids open a season CinemaBox hides outside Iraq', async () => {

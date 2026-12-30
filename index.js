@@ -260,7 +260,7 @@ const FALLBACK_BASES = ['https://pucinema.albox.co/api/v4'];
 // to Iraqi networks; the addon runs outside Iraq. When this plugin sees the season
 // list it sends the season ids (show id + season ids only, nothing about the user)
 // so the addon can list all seasons. The addon verifies every id with CinemaBox.
-const LIBRARY_REPORT_URL = 'https://cinemabox-library-cinema-box.vercel.app/_cbx/report/';
+const LIBRARY_REPORT_URL = 'https://hashimfaisal.github.io/CinemaBox_Library/_cbx/report/';
 const ORIGINAL_CATALOG_REPORT_URL = 'https://original-catalog.hashimxcxc.workers.dev/_oc/report/';
 var reportedSeasonLists = Object.create(null);
 
@@ -347,6 +347,7 @@ function flushSeasonReport(deadline) {
 // Lookup order: the IMDb id of the title first, then its TMDB id. A title is
 // never searched by its name: an id the map does not know has no stream.
 const ID_MAP_BASES = [
+  'https://hashimfaisal.github.io/CinemaBox_Library/idmap/',
   'https://raw.githubusercontent.com/HashimFaisal/CinemaBox_Library/idmap/',
   'https://cdn.jsdelivr.net/gh/HashimFaisal/CinemaBox_Library@idmap/'
 ];
@@ -428,7 +429,7 @@ function resolveMappedId(ids, type, deadline) {
   });
 }
 
-const LIBRARY_XREF_URL = 'https://cinemabox-library-cinema-box.vercel.app/_cbx/xref/';
+const LIBRARY_XREF_URL = 'https://hashimfaisal.github.io/CinemaBox_Library/_cbx/xref/';
 const LIBRARY_XREF_TIMEOUT_MS = 1500;
 var libraryXrefCache = Object.create(null);
 
@@ -476,6 +477,103 @@ function resolveLibraryId(ids, type, deadline) {
     if (timer !== null && typeof clearTimeout === 'function') clearTimeout(timer);
     return hit;
   });
+}
+
+// ---- Name search fallback ----------------------------------------------------
+// Titles opened from other libraries (Cinemeta, TMDB, AIOMetadata...) arrive
+// with a TMDB / IMDb id that the ID map may not know yet. Before giving up,
+// the title is looked up on TMDB (English, original and Arabic names + year)
+// and searched on CinemaBox. Only a strict match is accepted: same type, the
+// whole title (or one part of an "Original - Arabic" title) equal after
+// normalisation, and a compatible year.
+const SEARCH_TMDB_KEY = '1c29a5198ee1854bd5eb45dbe8d17d92';
+const SEARCH_TMDB = 'https://api.themoviedb.org/3';
+var searchCache = Object.create(null);
+
+function plainFetchJson(url) {
+  return new Promise(function (resolve) { resolve(fetch(url, { headers: { Accept: 'application/json' } })); })
+    .then(function (res) { return res && res.ok ? res.json() : null; })
+    .catch(function () { return null; });
+}
+
+function tmdbNamesFor(candidates, type, suppliedMeta) {
+  var kind = type === 'series' ? 'tv' : 'movie';
+  var tmdbId = null, imdbId = null;
+  candidates.forEach(function (c) {
+    var v = String(c);
+    if (!imdbId && /^tt\d{5,}$/i.test(v)) imdbId = v.toLowerCase();
+    var m = /^(?:tmdb:)?(\d+)$/i.exec(v);
+    if (!tmdbId && m && Number(m[1]) > 0) tmdbId = Number(m[1]);
+  });
+  var idPromise = tmdbId ? Promise.resolve(tmdbId) : (imdbId
+    ? plainFetchJson(SEARCH_TMDB + '/find/' + imdbId + '?external_source=imdb_id&api_key=' + SEARCH_TMDB_KEY).then(function (d) {
+        var list = d && (kind === 'tv' ? d.tv_results : d.movie_results);
+        return list && list[0] ? list[0].id : null;
+      })
+    : Promise.resolve(null));
+  return idPromise.then(function (id) {
+    var names = [];
+    var year = suppliedMeta ? Number(yearOf(suppliedMeta.year)) || null : null;
+    function add(n) { if (n && names.indexOf(n) < 0) names.push(n); }
+    if (suppliedMeta) { add(suppliedMeta.name); add(suppliedMeta.original_name); }
+    if (!id) return { names: names, year: year };
+    var base = SEARCH_TMDB + '/' + kind + '/' + id + '?api_key=' + SEARCH_TMDB_KEY;
+    return Promise.all([plainFetchJson(base), plainFetchJson(base + '&language=ar')]).then(function (r) {
+      var en = r[0] || {}, ar = r[1] || {};
+      add(en.title || en.name); add(en.original_title || en.original_name); add(ar.title || ar.name);
+      year = Number(yearOf(en.release_date || en.first_air_date)) || year;
+      return { names: names, year: year };
+    });
+  });
+}
+
+function titleParts(title) {
+  var t = String(title || '').replace(/\s*(مترجم|مدبلج)\s*$/, '');
+  var parts = [t];
+  t.replace(/([^\s])-([\u0600-\u06ff])/g, '$1 - $2').replace(/([\u0600-\u06ff])-([^\s])/g, '$1 - $2').split(/\s+-\s+/).forEach(function (p) { if (p && p !== t) parts.push(p); });
+  return parts.map(normalizeTitle).filter(Boolean);
+}
+
+function searchMatch(results, names, year, type) {
+  var want = type === 'series' ? 'SERIES' : 'MOVIE';
+  var wanted = names.map(normalizeTitle).filter(Boolean);
+  var best = null;
+  (results || []).forEach(function (r) {
+    if (String(r.type || '').toUpperCase() !== want) return;
+    var parts = titleParts(r.title);
+    var exact = parts.some(function (p) { return wanted.indexOf(p) >= 0; });
+    if (!exact) return;
+    var ry = Number(r.year) > 1900 ? Number(r.year) : null;
+    if (year && ry) {
+      // Series are often dated by a later season on CinemaBox.
+      if (type === 'series' ? ry < year - 1 : Math.abs(ry - year) > 1) return;
+    }
+    var score = (parts[0] && wanted.indexOf(parts[0]) >= 0 ? 2 : 1) + (year && ry === year ? 1 : 0) - (/مدبلج/.test(r.title || '') ? 1 : 0);
+    if (!best || score > best.score) best = { score: score, id: Number(r.id) };
+  });
+  return best;
+}
+
+function resolveBySearch(candidates, type, suppliedMeta, deadline) {
+  var key = type + ':' + candidates.join(',');
+  if (key in searchCache) return Promise.resolve(searchCache[key]);
+  return tmdbNamesFor(candidates, type, suppliedMeta).then(function (info) {
+    if (!info.names.length) return null;
+    var names = info.names.slice(0, 4);
+    return names.reduce(function (prev, name) {
+      return prev.then(function (hit) {
+        if (hit) return hit;
+        if (deadline - Date.now() < 15000) return null;
+        return api('search?page_size=25&page_number=1&term=' + encodeURIComponent(name), deadline, 0).then(function (d) {
+          var m = searchMatch(d && d.results, info.names, info.year, type);
+          return m && m.id > 0 ? 'cbx_' + m.id : null;
+        }).catch(function () { return null; });
+      });
+    }, Promise.resolve(null));
+  }).then(function (id) {
+    searchCache[key] = id;
+    return id;
+  }).catch(function () { return null; });
 }
 
 var requestHeadersByDeadline = Object.create(null);
@@ -2078,9 +2176,16 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
           rawId = libraryId;
           return run(null, suppliedMeta);
         }
-        diagnostic('id_map', mapped.reachable ? 'NOT_ON_CINEMABOX' : 'ID_MAP_UNAVAILABLE', oldType, candidates.join(','));
-        console.log('[SKIP STREAMS]', 'reason: id-not-in-map', 'ids:', candidates.join(','));
-        return [];
+        return resolveBySearch(candidates, oldType, suppliedMeta, deadline).then(function (searchId) {
+          if (searchId) {
+            console.log('[NAME SEARCH]', candidates.join(','), '->', searchId);
+            rawId = searchId;
+            return run(null, suppliedMeta);
+          }
+          diagnostic('id_map', mapped.reachable ? 'NOT_ON_CINEMABOX' : 'ID_MAP_UNAVAILABLE', oldType, candidates.join(','));
+          console.log('[SKIP STREAMS]', 'reason: id-not-in-map', 'ids:', candidates.join(','));
+          return [];
+        });
       });
     });
   }).catch(function (error) {

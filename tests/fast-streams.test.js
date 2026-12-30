@@ -66,7 +66,7 @@ test('no background sync: a movie costs exactly the ID map, details and player',
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(streams.length, 3);
   assert.deepEqual(calls.map((c) => c.url.replace(/^https:\/\/[^/]+/, '')), [
-    '/HashimFaisal/CinemaBox_Library/idmap/imdb/96.json',
+    '/CinemaBox_Library/idmap/imdb/96.json',
     '/api/v4/shows/shows/dynamic/3413',
     '/api/v4/shows/episodes/player/777'
   ]);

@@ -66,7 +66,7 @@ test('jsDelivr serves the shard when GitHub raw fails, and shards are cached', a
   const { api, calls } = load((url) => url.startsWith('https://cdn.jsdelivr.net/') && url.endsWith('/imdb/47.json') ? ok({ tt0944947: [120, 'series', 0] }) : null);
   assert.equal((await api.resolveMappedId(['tt0944947'], 'series', Date.now() + 30000)).id, 'cbx_120');
   assert.equal((await api.resolveMappedId(['tt0944947'], 'series', Date.now() + 30000)).id, 'cbx_120');
-  assert.equal(calls.filter((u) => u.endsWith('/imdb/47.json')).length, 2, 'raw once, jsDelivr once, then cached');
+  assert.equal(calls.filter((u) => u.endsWith('/imdb/47.json')).length, 3, 'Pages once, raw once, jsDelivr once, then cached');
 });
 
 test('getStreams plays the mapped title: no TMDB, no Cinemeta, no library, no title search', async () => {
@@ -81,11 +81,11 @@ test('getStreams plays the mapped title: no TMDB, no Cinemeta, no library, no ti
   assert.ok(!calls.some((u) => /themoviedb|cinemeta|\/_cbx\/|\/search\?/.test(u)));
 });
 
-test('an id nobody maps gets no stream and a clear diagnostic, never a title guess', async () => {
+test('an id nobody maps and no exact name match gets no stream and a clear diagnostic', async () => {
   const { getStreams, calls, logs } = load((url) => url.includes('/idmap/') ? ok({}) : null);
   const streams = await getStreams({ tmdbId: 'tt7777777', mediaType: 'movie', title: 'Some Film', year: 2020 });
   assert.deepEqual(Array.from(streams), []);
-  assert.ok(!calls.some((u) => /\/search\?|themoviedb|cinemeta/.test(u)));
+  assert.ok(!calls.some((u) => /cinemeta/.test(u)));
   assert.ok(logs.some((l) => l.includes('NOT_ON_CINEMABOX')));
 });
 

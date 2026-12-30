@@ -108,11 +108,13 @@ test('bundled Nuvio entrypoint skips Internet Archive when CinemaBox returns a v
   assert.equal(result.calls.some(function (url) { return url.startsWith('https://archive.org/'); }), false);
 });
 
-test('an id missing from the ID map gets no stream: no TMDB request, no title search', async function () {
+test('an id missing from the ID map falls back to a strict name search; no match means no stream', async function () {
   const result = await runPlugin(function (url) {
     const mapped = idMap(url, {});
     if (mapped) return mapped;
     if (url.includes('/_cbx/xref/')) return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    if (url.startsWith('https://api.themoviedb.org/')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ title: 'Supplied Metadata Film', release_date: '2020-01-01' }) });
+    if (/\/api\/v4\/search\?/.test(url)) return Promise.resolve({ ok: true, status: 200, text: async () => JSON.stringify({ results: [{ id: 9, type: 'MOVIE', title: 'Another Film', year: 2020 }] }), json: async () => ({ results: [{ id: 9, type: 'MOVIE', title: 'Another Film', year: 2020 }] }) });
     throw new Error('Unexpected URL in unmapped-id test: ' + url);
   }, {
     tmdbId: '123456',
@@ -120,8 +122,8 @@ test('an id missing from the ID map gets no stream: no TMDB request, no title se
     meta: { name: 'Supplied Metadata Film', original_name: 'Supplied Metadata Film', year: '2020-01-01' }
   });
   assert.deepEqual(result.streams, []);
-  assert.equal(result.calls.some(function (url) { return url.startsWith('https://api.themoviedb.org/'); }), false);
-  assert.equal(result.calls.some(function (url) { return /\/api\/v4\/search\?/.test(url); }), false);
+  assert.equal(result.calls.some(function (url) { return /\/api\/v4\/search\?/.test(url); }), true, 'name search tried');
+  assert.equal(result.calls.some(function (url) { return /shows\/dynamic\/9/.test(url); }), false, 'a different title is never opened');
   assert.ok(result.calls.some(function (url) { return url.endsWith('/idmap/tmdb/movie/56.json'); }));
 });
 
