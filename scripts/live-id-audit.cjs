@@ -8,7 +8,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
-const quietConsole = { log() {}, warn() {}, error() {} };
+const runtimeLogs = [];
+const quietConsole = { log(...args) { runtimeLogs.push(args.join(' ')); }, warn(...args) { runtimeLogs.push(args.join(' ')); }, error(...args) { runtimeLogs.push(args.join(' ')); } };
 const sandbox = {
   URL, setTimeout, clearTimeout, fetch: globalThis.fetch.bind(globalThis),
   console: quietConsole, module: { exports: {} }
@@ -23,9 +24,9 @@ const api = sandbox.module.exports.__liveAudit;
 const cases = [
   { id: 'tt0133093', type: 'movie', label: 'IMDb movie — The Matrix' },
   { id: '603', type: 'movie', label: 'TMDB movie — The Matrix' },
-  { id: 'tt0944947', type: 'series', label: 'IMDb series — Game of Thrones' },
-  { id: '1399', type: 'series', label: 'TMDB series — Game of Thrones' },
-  { id: 'tvdb:121361', type: 'series', label: 'TVDB series — Game of Thrones' },
+  { id: 'tt0213338', type: 'series', label: 'IMDb series — Cowboy Bebop' },
+  { id: '30991', type: 'series', label: 'TMDB series — Cowboy Bebop' },
+  { id: 'tvdb:76885', type: 'series', label: 'TVDB series — Cowboy Bebop' },
   { id: 'kitsu:1', type: 'series', label: 'Kitsu anime' },
   { id: 'mal:1', type: 'series', label: 'MyAnimeList anime' },
   { id: 'anilist:1', type: 'series', label: 'AniList anime' }
@@ -35,6 +36,7 @@ async function runOne(item) {
   const started = Date.now();
   const deadline = started + 55000;
   const result = { id: item.id, type: item.type, label: item.label };
+  const logStart = runtimeLogs.length;
   try {
     const metadata = await api.tmdbNamesFor([item.id], item.type, null);
     result.metadata = {
@@ -68,6 +70,7 @@ async function runOne(item) {
     result.error = String(error && error.message || error).slice(0, 300);
     result.status = 'ERROR';
   }
+  result.runtimeTrace = runtimeLogs.slice(logStart).filter(line => /RESOLVED SHOW|DETAILS FETCH|HTTP TIMING|PLAYER DIAGNOSTICS|PLAYER VIDEO|STREAMS|SKIP STREAMS|ERROR/.test(line)).slice(-12);
   result.elapsedMs = Date.now() - started;
   return result;
 }
