@@ -2211,7 +2211,7 @@ function normalizeCatalogInput(input, mediaType, season, episode) {
   var declaredType = source.mediaType || source.media_type || source.type ||
     source.contentType || source.content_type || meta.mediaType || meta.media_type || meta.type;
   if (declaredType != null && String(declaredType).trim()) {
-    args.mediaType = normalizeMediaType(declaredType);
+    args.mediaType = String(declaredType).trim();
   }
   var idGroups = [
     source.ids, source.externalIds, source.external_ids,
