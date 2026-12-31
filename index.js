@@ -2402,7 +2402,9 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
     // Match by id only: the ID map (IMDb id, then TMDB id), then the live
     // library registry for titles linked after the last map export. A title is
     // never matched by its name.
-    var candidates = [args.imdbId, args.imdb_id, rawId, args.tmdbId, args.tmdb_id]
+    var candidates = [args.imdbId, args.imdb_id, rawId, args.tmdbId, args.tmdb_id,
+      args.tvdbId ? 'tvdb:' + String(args.tvdbId).replace(/^tvdb:/i, '') : null,
+      args.tvdb_id ? 'tvdb:' + String(args.tvdb_id).replace(/^tvdb:/i, '') : null]
       .map(function (v) { return v == null ? '' : String(v).trim().replace(/^imdb:/i, ''); })
       .filter(function (v, i, all) { return v && all.indexOf(v) === i; });
     return resolveMappedId(candidates, oldType, deadline).then(function (mapped) {
