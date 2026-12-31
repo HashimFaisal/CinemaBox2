@@ -1,0 +1,17 @@
+name: Live catalog ID audit
+
+on:
+  push:
+    branches: ["feat/universal-catalog-compat"]
+
+jobs:
+  live-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Test real catalog IDs against metadata and CinemaBox
+        run: node scripts/live-id-audit.cjs
