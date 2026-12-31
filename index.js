@@ -2241,6 +2241,22 @@ function normalizeCatalogInput(input, mediaType, season, episode) {
     source.tmdbId || source.tmdb_id || meta.id || ''
   ).trim();
 
+  // Catalogs commonly encode a series episode as {showId}:{season}:{episode}.
+  var embeddedEpisode = /^(.*):(\d+):(\d+)$/i.exec(rawId);
+  if (embeddedEpisode && /^(?:(?:imdb:)?tt\d{5,}|(?:tmdb:)?(?:(?:movie|tv|series):)?\d+|tvdb:\d+|cbx_\d+)$/i.test(embeddedEpisode[1])) {
+    if (args.season == null) args.season = Number(embeddedEpisode[2]);
+    if (args.episode == null) args.episode = Number(embeddedEpisode[3]);
+    rawId = embeddedEpisode[1];
+  } else {
+    var animeEpisode = /^((?:kitsu|mal|anilist):\d+):(\d+)$/i.exec(rawId);
+    if (animeEpisode) {
+      if (args.episode == null) args.episode = Number(animeEpisode[2]);
+      if (args.season == null) args.season = 1;
+      args.animeSeason = args.season === 1;
+      rawId = animeEpisode[1];
+    }
+  }
+
   // Accept common namespace spellings without assuming that every catalog
   // uses the same ID scheme.
   var imdbMatch = /^(?:imdb:)?(tt\d{5,})$/i.exec(rawId);
