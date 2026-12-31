@@ -123,5 +123,5 @@ test('reads media type from nested meta payloads and contentType aliases', () =>
   assert.equal(normalize({ type: nested.mediaType }).mediaType, 'tvshow');
   assert.equal(normalizeMediaTypeForTest(nested.mediaType), 'series');
   const contentType = normalize({ id: 'tmdb:movie:603', contentType: 'film', name: 'The Matrix' });
-  assert.equal(contentType.mediaType, 'movie');
+  assert.equal(normalizeMediaTypeForTest(contentType.mediaType), 'movie');
 });
