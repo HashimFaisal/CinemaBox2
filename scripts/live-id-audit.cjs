@@ -27,7 +27,7 @@ const cases = [
   { id: 'tt0468569', type: 'movie', label: 'IMDb movie — The Dark Knight' },
   { id: '155', type: 'movie', label: 'TMDB movie — The Dark Knight' },
   { id: 'tt1375666', type: 'movie', label: 'IMDb movie — Inception' },
-  { id: '272', type: 'movie', label: 'TMDB movie — Inception' },
+  { id: '27205', type: 'movie', label: 'TMDB movie — Inception' },
   { id: 'tt0213338', type: 'series', label: 'IMDb series — Cowboy Bebop' },
   { id: '30991', type: 'series', label: 'TMDB series — Cowboy Bebop' },
   { id: 'tvdb:76885', type: 'series', label: 'TVDB series — Cowboy Bebop' },
