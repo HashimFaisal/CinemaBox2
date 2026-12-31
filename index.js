@@ -1756,12 +1756,25 @@ function fetchStreams(type, id, suppliedMeta, deadline, throwOnError) {
         'videosCount:', playerVideos.length);
       var qualityCounts = Object.create(null);
       playerVideos.forEach(function (video, index) {
-        var videoUrl = video && video.url;
+        var videoUrl = video && (video.url || video.file || video.src);
         var validUrl = validateStreamUrl(videoUrl);
         var quality = videoQuality(video);
-        console.log('[PLAYER VIDEO]', 'index:', index,
-          'urlValid:', validUrl,
-          'quality:', quality);
+        var urlText = typeof videoUrl === 'string' ? videoUrl.split('?')[0].split('#')[0] : '';
+        var extensionMatch = urlText.match(/\.([a-z0-9]{2,5})$/i);
+        var nestedKeys = {};
+        ['source', 'sources', 'files', 'streams', 'qualities', 'variants', 'playlist', 'hls', 'dash'].forEach(function (key) {
+          var value = video && video[key];
+          if (value && typeof value === 'object') nestedKeys[key] = Array.isArray(value) ? 'array:' + value.length : Object.keys(value).slice(0, 20);
+          else if (typeof value === 'string') nestedKeys[key] = 'string';
+        });
+        console.log('[PLAYER VIDEO SHAPE]', JSON.stringify({
+          index: index,
+          keys: video && typeof video === 'object' ? Object.keys(video).slice(0, 40) : [],
+          urlValid: validUrl,
+          urlExtension: extensionMatch ? extensionMatch[1].toLowerCase() : 'unknown',
+          quality: quality,
+          nested: nestedKeys
+        }));
       });
       uniqueStreamVideos(playerVideos).forEach(function (video) {
         var stream = buildStream(video, displayTitle);
