@@ -1666,10 +1666,13 @@ function fetchStreams(type, id, suppliedMeta, deadline, throwOnError) {
         return null;
       }
       failureStage = 'episode';
+      var episodeLookupStarted = Date.now();
       var episodeLookup = found.direct && external.season === 0 && !hasSeasonCard(details, 0)
         ? findLibrarySpecial(details, external.episode, deadline)
         : findEpisode(details, found.id, external.season, external.episode, deadline);
       return episodeLookup.then(function (resolved) {
+        console.log('[TIMING] episode_lookup:', Date.now() - episodeLookupStarted, 'ms',
+          'season:', external.season, 'episode:', external.episode);
         if (!resolved) diagnostic('episode', 'EPISODE_NOT_FOUND', type, id);
         return resolved;
       });
@@ -1684,7 +1687,8 @@ function fetchStreams(type, id, suppliedMeta, deadline, throwOnError) {
 
     failureStage = 'player';
     ensureBudget(deadline, 'player lookup');
-    console.log('[FETCH TRACE] player-start', 'episode:', episodeId, 'at:', Date.now());
+    stageStart = Date.now();
+    console.log('[FETCH TRACE] player-start', 'episode:', episodeId, 'at:', stageStart);
     return getEpisodePlayer(episodeId, deadline).then(function (player) {
       console.log('[FETCH TRACE] player-finish', 'elapsedMs:', Date.now() - stageStart);
       console.log('[TIMING] player:', Date.now() - stageStart, 'ms');
