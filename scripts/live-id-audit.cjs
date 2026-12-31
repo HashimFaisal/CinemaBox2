@@ -91,6 +91,29 @@ async function runOne(item) {
           videosCount: playerBody && Array.isArray(playerBody.videos) ? playerBody.videos.length : 0,
           filePresent: !!(playerBody && playerBody.file)
         };
+        // Cross-check the legacy production host used by another public
+        // CinemaBox integration. The current API host may differ by region.
+        const legacyHeaders = {
+          'Accept': 'application/json',
+          'User-Agent': 'Dalvik/2.1.0 (Linux; U; Android 14; Pixel 7 Build/UP1A.231005.007)',
+          'Accept-Language': 'en',
+          'Device-Id': '0123456789abcdef',
+          'Device-Model': 'Pixel 7',
+          'Device-OS-Version': '14',
+          'Device-Store': 'googleplay',
+          'App-Version': '4.6.12',
+          'X-Hide-Sensitive-Content': 'true',
+          'X-Local-Before': 'true',
+          'X-ISP-ID': '1'
+        };
+        const legacyPlayerResponse = await fetch('https://cinema.albox.co/api/v4/shows/episodes/player/' + encodeURIComponent(showId), { headers: legacyHeaders });
+        const legacyPlayerBody = legacyPlayerResponse.ok ? await legacyPlayerResponse.json() : null;
+        result.legacyHostPlayerProbe = {
+          status: legacyPlayerResponse.status,
+          keys: legacyPlayerBody && typeof legacyPlayerBody === 'object' ? Object.keys(legacyPlayerBody).slice(0, 20) : [],
+          videosCount: legacyPlayerBody && Array.isArray(legacyPlayerBody.videos) ? legacyPlayerBody.videos.length : 0,
+          filePresent: !!(legacyPlayerBody && legacyPlayerBody.file)
+        };
       } catch (detailError) {
         result.details = { status: 'ERROR', error: String(detailError && detailError.message || detailError).slice(0, 160) };
       }
