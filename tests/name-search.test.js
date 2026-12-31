@@ -10,7 +10,7 @@ const source = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
 
 function load(fetchImpl) {
   const sandbox = { URL, setTimeout, clearTimeout, module: { exports: {} }, fetch: fetchImpl || (() => Promise.reject(new Error('offline'))), console: { log() {}, error() {} } };
-  vm.runInNewContext(source + '\nmodule.exports.__test = { searchMatches, titleParts, seasonFromName, stripSeason, resolveAllBySearch };', sandbox, { filename: 'index.js' });
+  vm.runInNewContext(source + '\nmodule.exports.__test = { searchMatches, titleParts, seasonFromName, stripSeason, resolveAllBySearch, tmdbNamesFor };', sandbox, { filename: 'index.js' });
   return sandbox.module.exports.__test;
 }
 
@@ -63,4 +63,33 @@ test('a search that answers 500 is tried again', async () => {
   });
   const found = await t.resolveAllBySearch(['5'], 'movie', null, Date.now() + 60000);
   assert.deepEqual(Array.from(found), ['cbx_41828']);
+});
+
+
+test('TMDB fallback retrieves English, Arabic and alternative titles in one request', async () => {
+  const calls = [];
+  const t = load(async (input) => {
+    const url = String(input);
+    calls.push(url);
+    if (!url.includes('/tv/71712?')) return { ok: false, status: 404, json: async () => ({}) };
+    return {
+      ok: true, status: 200,
+      json: async () => ({
+        name: 'The Good Doctor',
+        original_name: 'Good Doctor',
+        first_air_date: '2017-09-25',
+        alternative_titles: { results: [{ iso_3166_1: 'KR', title: 'Good Doctor' }] },
+        translations: { translations: [
+          { iso_639_1: 'ar', data: { name: 'الطبيب الجيد' } },
+          { iso_639_1: 'tr', data: { name: 'İyi Doktor' } }
+        ] }
+      })
+    };
+  });
+  const result = await t.tmdbNamesFor(['71712'], 'series', null);
+  assert.equal(calls.length, 1, 'one TMDB detail request supplies all supported title variants');
+  assert.ok(result.names.includes('The Good Doctor'));
+  assert.ok(result.names.includes('الطبيب الجيد'));
+  assert.ok(result.names.includes('İyi Doktor'));
+  assert.equal(result.year, 2017);
 });
