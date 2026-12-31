@@ -702,18 +702,26 @@ function resolveAllBySearch(candidates, type, suppliedMeta, deadline) {
     });
     terms = terms.slice(0, 5);
     var found = {}, exact = false;
-    return terms.reduce(function (prev, term) {
-      return prev.then(function () {
-        // Stop at the first exact name match; a loose one keeps searching.
-        if (exact || deadline - Date.now() < 15000) return;
+    // Run two title variants at a time. The old serial loop waited for each
+    // CinemaBox search before starting the next; bounded batches reduce the
+    // fallback's network wait without flooding the API or changing match rules.
+    var SEARCH_BATCH_SIZE = 2;
+    function searchBatch(start) {
+      if (exact || deadline - Date.now() < 15000) return Promise.resolve();
+      var batch = terms.slice(start, start + SEARCH_BATCH_SIZE);
+      if (!batch.length) return Promise.resolve();
+      return Promise.all(batch.map(function (term) {
         return searchCinemaBox(term, deadline).then(function (d) {
           searchMatches(d && d.results, info.names, info.year, type).forEach(function (m) {
             if (m.score >= 3) exact = true;
             if (!found[m.id] || found[m.id] < m.score) found[m.id] = m.score;
           });
         });
+      })).then(function () {
+        return exact ? undefined : searchBatch(start + SEARCH_BATCH_SIZE);
       });
-    }, Promise.resolve()).then(function () {
+    }
+    return searchBatch(0).then(function () {
       var ids = Object.keys(found).sort(function (a, b) { return found[b] - found[a]; }).map(function (id) { return 'cbx_' + id; });
       if (info.season) ids.season = info.season;
       return ids;
