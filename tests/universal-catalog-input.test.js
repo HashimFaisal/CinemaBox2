@@ -65,3 +65,37 @@ test('keeps already normalized cbx ids and supports positional legacy arguments'
   assert.equal(positional.season, 1);
   assert.equal(positional.episode, 2);
 });
+
+
+test('accepts namespaced IMDb and TMDB IDs used by independent catalog adapters', () => {
+  const imdb = normalize({
+    id: 'imdb:tt0133093', type: 'movie',
+    meta: { name: 'The Matrix', releaseInfo: '1999' }
+  });
+  assert.equal(imdb.imdbId, 'tt0133093');
+  assert.equal(imdb.meta.name, 'The Matrix');
+  const tmdbMovie = normalize({ id: 'tmdb:movie:603', type: 'movie', name: 'The Matrix' });
+  assert.equal(tmdbMovie.tmdbId, '603');
+  const tmdbSeries = normalize({ id: 'tmdb:tv:1399', type: 'series', name: 'Game of Thrones' });
+  assert.equal(tmdbSeries.tmdbId, '1399');
+});
+
+test('accepts Stremio-style video IDs and nested episode coordinates', () => {
+  const result = normalize({
+    videoId: 'tt0944947:2:4',
+    type: 'series',
+    video: { seasonNumber: 2, episodeNumber: 4 },
+    meta: { name: 'Game of Thrones', first_air_date: '2011-04-17' }
+  });
+  assert.equal(result.imdbId, 'tt0944947');
+  assert.equal(result.season, 2);
+  assert.equal(result.episode, 4);
+  assert.equal(result.meta.year, '2011-04-17');
+});
+
+test('normalizes TVDB and anime namespace IDs without corrupting their scheme', () => {
+  const tvdb = normalize({ id: 'tvdb:121361', type: 'series', title: 'Game of Thrones' });
+  assert.equal(tvdb.tvdbId, '121361');
+  const kitsu = normalize({ id: 'kitsu:12345:8', type: 'series', name: 'Anime' });
+  assert.equal(kitsu.id, 'kitsu:12345:8');
+});
