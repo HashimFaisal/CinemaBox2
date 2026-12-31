@@ -2196,13 +2196,65 @@ var cinemaBoxProviderEngine = createProviderEngine({
   cooldownMs: 10000
 });
 
+// Normalize catalog metadata from different Nuvio-compatible catalog addons.
+// Catalog providers do not all use the same property names; keep the original
+// payload intact and expose the common identifiers/title fields to the resolver.
+function normalizeCatalogInput(input, mediaType, season, episode) {
+  var source = input && typeof input === 'object'
+    ? input
+    : { tmdbId: input, mediaType: mediaType, season: season, episode: episode };
+  var args = Object.assign({}, source);
+  var meta = source.meta && typeof source.meta === 'object' ? Object.assign({}, source.meta) : {};
+  var idGroups = [source.ids, source.externalIds, source.external_ids,
+    meta.ids, meta.externalIds, meta.external_ids];
+  function firstValue(object, keys) {
+    if (!object || typeof object !== 'object') return null;
+    for (var i = 0; i < keys.length; i++) {
+      var value = object[keys[i]];
+      if (value != null && String(value).trim()) return value;
+    }
+    return null;
+  }
+  var imdb = firstValue(source, ['imdbId', 'imdb_id', 'imdb']) ||
+    firstValue(meta, ['imdbId', 'imdb_id', 'imdb']);
+  var tmdb = firstValue(source, ['tmdbId', 'tmdb_id', 'tmdb']) ||
+    firstValue(meta, ['tmdbId', 'tmdb_id', 'tmdb']);
+  var tvdb = firstValue(source, ['tvdbId', 'tvdb_id', 'tvdb']) ||
+    firstValue(meta, ['tvdbId', 'tvdb_id', 'tvdb']);
+  idGroups.forEach(function (group) {
+    if (!group || typeof group !== 'object') return;
+    imdb = imdb || firstValue(group, ['imdb', 'imdbId', 'imdb_id']);
+    tmdb = tmdb || firstValue(group, ['tmdb', 'tmdbId', 'tmdb_id']);
+    tvdb = tvdb || firstValue(group, ['tvdb', 'tvdbId', 'tvdb_id']);
+  });
+  var rawId = String(source.id || source.contentId || source.tmdbId || source.tmdb_id || '').trim();
+  if (!imdb && /^tt\\d{5,}$/i.test(rawId)) imdb = rawId;
+  if (!tmdb && /^(?:tmdb:)?\\d+$/i.test(rawId)) tmdb = rawId.replace(/^tmdb:/i, '');
+  if (!tvdb && /^tvdb:\\d+$/i.test(rawId)) tvdb = rawId;
+  if (imdb) { args.imdbId = args.imdbId || String(imdb).replace(/^imdb:/i, ''); args.imdb_id = args.imdb_id || args.imdbId; }
+  if (tmdb) { args.tmdbId = args.tmdbId || String(tmdb).replace(/^tmdb:/i, ''); args.tmdb_id = args.tmdb_id || args.tmdbId; }
+  if (tvdb) { args.tvdbId = args.tvdbId || String(tvdb).replace(/^tvdb:/i, ''); }
+  var title = firstValue(source, ['title', 'name', 'originalTitle', 'original_name']) ||
+    firstValue(meta, ['name', 'title', 'original_name', 'originalTitle']);
+  var original = firstValue(source, ['originalTitle', 'original_name']) ||
+    firstValue(meta, ['original_name', 'originalTitle', 'originalName']);
+  var year = firstValue(source, ['year', 'releaseYear', 'release_date', 'releaseDate']) ||
+    firstValue(meta, ['year', 'releaseInfo', 'release_date', 'releaseDate']);
+  if (title || original || year) {
+    meta.name = meta.name || title || original;
+    meta.title = meta.title || title || original;
+    meta.original_name = meta.original_name || original || title;
+    meta.year = meta.year || year || '';
+    args.meta = meta;
+  }
+  return args;
+}
+
 function getStreamsForNuvio(input, mediaType, season, episode) {
   var requestStart = Date.now();
   var deadline = requestStart + PROVIDER_BUDGET_MS;
   return Promise.resolve().then(function () {
-    var args = input && typeof input === 'object'
-      ? input
-      : { tmdbId: input, mediaType: mediaType, season: season, episode: episode };
+    var args = normalizeCatalogInput(input, mediaType, season, episode);
 
     requestHeadersByDeadline[deadline] = configureRequestHeaders(args);
     var rawType = String(args.mediaType || args.media_type || args.type || 'movie').toLowerCase();
