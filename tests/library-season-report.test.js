@@ -33,7 +33,7 @@ test('season ids seen in Iraq are reported to Original Catalog and CinemaBox Lib
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(urls, [
     'https://original-catalog.hashimxcxc.workers.dev/_oc/report/23823/12309,20101,23001.json',
-    'https://cinemabox-library.pages.dev/_cbx/report/23823/12309,20101,23001.json'
+    'https://hashimfaisal.github.io/CinemaBox_Library/_cbx/report/23823/12309,20101,23001.json'
   ]);
 });
 
@@ -69,7 +69,7 @@ test('Original Catalog still receives season IDs when CinemaBox Library already 
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(secondUrls, [
     'https://original-catalog.hashimxcxc.workers.dev/_oc/report/23823/12309,20101,23001.json',
-    'https://cinemabox-library.pages.dev/_cbx/report/23823/12309,20101,23001.json'
+    'https://hashimfaisal.github.io/CinemaBox_Library/_cbx/report/23823/12309,20101,23001.json'
   ], 'the original catalog always receives reports, and Library receives new IDs');
 });
 
@@ -82,5 +82,5 @@ test('a probed (unreported) library season list does not skip the Library report
   api.librarySeasonsReported[23823] = false;
   api.reportLibrarySeasons(23823, details);
   await new Promise((r) => setTimeout(r, 10));
-  assert.ok(urls.includes('https://cinemabox-library.pages.dev/_cbx/report/23823/12309,20101,23001.json'));
+  assert.ok(urls.includes('https://hashimfaisal.github.io/CinemaBox_Library/_cbx/report/23823/12309,20101,23001.json'));
 });
