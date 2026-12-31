@@ -24,6 +24,10 @@ const api = sandbox.module.exports.__liveAudit;
 const cases = [
   { id: 'tt0133093', type: 'movie', label: 'IMDb movie — The Matrix' },
   { id: '603', type: 'movie', label: 'TMDB movie — The Matrix' },
+  { id: 'tt0468569', type: 'movie', label: 'IMDb movie — The Dark Knight' },
+  { id: '155', type: 'movie', label: 'TMDB movie — The Dark Knight' },
+  { id: 'tt1375666', type: 'movie', label: 'IMDb movie — Inception' },
+  { id: '272', type: 'movie', label: 'TMDB movie — Inception' },
   { id: 'tt0213338', type: 'series', label: 'IMDb series — Cowboy Bebop' },
   { id: '30991', type: 'series', label: 'TMDB series — Cowboy Bebop' },
   { id: 'tvdb:76885', type: 'series', label: 'TVDB series — Cowboy Bebop' },
@@ -53,6 +57,24 @@ async function runOne(item) {
     const matches = await api.resolveAllBySearch([item.id], item.type, null, deadline);
     result.cinemabox = matches.length ? 'MATCHED' : 'NO_MATCH';
     result.cinemaboxIds = matches.slice(0, 5);
+    if (item.type === 'movie') {
+      const showId = String(matches[0]).replace(/^cbx_/, '');
+      try {
+        const detailResponse = await fetch('https://pucinema.albox.co/api/v4/shows/shows/dynamic/' + encodeURIComponent(showId), { headers: { Accept: 'application/json' } });
+        const detailBody = detailResponse.ok ? await detailResponse.json() : null;
+        const post = detailBody && detailBody.post_info || {};
+        result.details = {
+          status: detailBody ? 'OK' : 'HTTP_' + detailResponse.status,
+          responseKeys: detailBody ? Object.keys(detailBody).slice(0, 20) : [],
+          postInfoKeys: Object.keys(post).slice(0, 30),
+          title: post.title || null,
+          type: post.type || null,
+          episodeIdPresent: post.episode_id != null && post.episode_id !== ''
+        };
+      } catch (detailError) {
+        result.details = { status: 'ERROR', error: String(detailError && detailError.message || detailError).slice(0, 160) };
+      }
+    }
     if (!matches.length) {
       result.playback = 'NOT_TESTED';
       return Object.assign(result, { elapsedMs: Date.now() - started });
@@ -91,6 +113,7 @@ async function runOne(item) {
     noMetadata: results.filter(x => x.metadata && x.metadata.status === 'NO_METADATA').length,
     noMatch: results.filter(x => x.cinemabox === 'NO_MATCH').length,
     noStreams: results.filter(x => x.playback === 'NO_STREAMS').length,
+    moviesWithEpisodeId: results.filter(x => x.details && x.details.episodeIdPresent).length,
     errors: results.filter(x => x.status === 'ERROR').length
   };
   process.stdout.write('SUMMARY ' + JSON.stringify(summary) + '\n');
