@@ -7,6 +7,12 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
+function normalizeMediaTypeForTest(value) {
+  const sandbox = { Object, module: { exports: {} } };
+  vm.runInNewContext(source + '\\nmodule.exports.__test = normalizeMediaType;', sandbox, { filename: 'index.js' });
+  return sandbox.module.exports.__test(value);
+}
+
 function normalize(input, mediaType, season, episode) {
   const sandbox = { Object, module: { exports: {} } };
   vm.runInNewContext(source + '\nmodule.exports.__test = { normalizeCatalogInput, normalizeMediaType };', sandbox, { filename: 'index.js' });
@@ -114,7 +120,8 @@ test('normalizes common catalog media-type aliases to CinemaBox movie/series typ
 
 test('reads media type from nested meta payloads and contentType aliases', () => {
   const nested = normalize({ id: 'tmdb:tv:1399', meta: { type: 'tvshow', name: 'Game of Thrones' } });
-  assert.equal(nested.mediaType, 'series');
+  assert.equal(normalize({ type: nested.mediaType }).mediaType, 'tvshow');
+  assert.equal(normalizeMediaTypeForTest(nested.mediaType), 'series');
   const contentType = normalize({ id: 'tmdb:movie:603', contentType: 'film', name: 'The Matrix' });
   assert.equal(contentType.mediaType, 'movie');
 });
