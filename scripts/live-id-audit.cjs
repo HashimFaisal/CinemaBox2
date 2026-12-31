@@ -78,7 +78,7 @@ async function runOne(item) {
   for (const item of cases) {
     const result = await runOne(item);
     results.push(result);
-    process.stdout.write(JSON.stringify(result) + '\\n');
+    process.stdout.write(JSON.stringify(result) + '\n');
   }
   const summary = {
     total: results.length,
@@ -90,9 +90,9 @@ async function runOne(item) {
     noStreams: results.filter(x => x.playback === 'NO_STREAMS').length,
     errors: results.filter(x => x.status === 'ERROR').length
   };
-  process.stdout.write('SUMMARY ' + JSON.stringify(summary) + '\\n');
+  process.stdout.write('SUMMARY ' + JSON.stringify(summary) + '\n');
   // This is diagnostic, not a release gate: upstream availability can vary.
 })().catch(error => {
-  process.stderr.write(String(error && error.stack || error) + '\\n');
+  process.stderr.write(String(error && error.stack || error) + '\n');
   process.exitCode = 1;
 });
