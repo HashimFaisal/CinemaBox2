@@ -102,7 +102,7 @@ test('normalizes TVDB and anime namespace IDs without corrupting their scheme', 
 
 test('normalizes common catalog media-type aliases to CinemaBox movie/series types', () => {
   const sandbox = { Object, module: { exports: {} } };
-  vm.runInNewContext(source + '\\nmodule.exports.__test = normalizeMediaType;', sandbox, { filename: 'index.js' });
+  vm.runInNewContext(source + '\nmodule.exports.__test = normalizeMediaType;', sandbox, { filename: 'index.js' });
   const normalizeType = sandbox.module.exports.__test;
   for (const alias of ['tv', 'show', 'series', 'tvshow', 'tv_show', 'anime', 'animated series']) {
     assert.equal(normalizeType(alias), 'series', alias);
