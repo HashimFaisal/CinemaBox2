@@ -9,7 +9,7 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
 function normalizeMediaTypeForTest(value) {
   const sandbox = { Object, module: { exports: {} } };
-  vm.runInNewContext(source + '\\nmodule.exports.__test = normalizeMediaType;', sandbox, { filename: 'index.js' });
+  vm.runInNewContext(source + '\nmodule.exports.__test = normalizeMediaType;', sandbox, { filename: 'index.js' });
   return sandbox.module.exports.__test(value);
 }
 
