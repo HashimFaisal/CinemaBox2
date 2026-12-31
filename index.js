@@ -605,12 +605,12 @@ function tmdbNamesFor(candidates, type, suppliedMeta) {
       });
     }
     var base = SEARCH_TMDB + '/' + kind + '/' + id + '?api_key=' + SEARCH_TMDB_KEY;
-    return Promise.all([
-      plainFetchJson(base + '&append_to_response=alternative_titles,translations'),
-      plainFetchJson(base + '&language=ar')
-    ]).then(function (r) {
-      var en = r[0] || {}, ar = r[1] || {};
-      add(en.title || en.name); add(en.original_title || en.original_name); add(ar.title || ar.name);
+    // TMDB's translations payload already contains the Arabic localized title.
+    // Requesting the same title a second time with language=ar duplicated a
+    // network round-trip without adding data that is not in translations.
+    return plainFetchJson(base + '&append_to_response=alternative_titles,translations').then(function (en) {
+      en = en || {};
+      add(en.title || en.name); add(en.original_title || en.original_name);
       // Other official names (alternative titles and translations) catch the
       // titles CinemaBox lists under another English, Turkish or Arabic name.
       var alt = en.alternative_titles && (en.alternative_titles.titles || en.alternative_titles.results) || [];
