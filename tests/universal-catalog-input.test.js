@@ -111,3 +111,10 @@ test('normalizes common catalog media-type aliases to CinemaBox movie/series typ
     assert.equal(normalizeType(alias), 'movie', alias);
   }
 });
+
+test('reads media type from nested meta payloads and contentType aliases', () => {
+  const nested = normalize({ id: 'tmdb:tv:1399', meta: { type: 'tvshow', name: 'Game of Thrones' } });
+  assert.equal(nested.mediaType, 'series');
+  const contentType = normalize({ id: 'tmdb:movie:603', contentType: 'film', name: 'The Matrix' });
+  assert.equal(contentType.mediaType, 'movie');
+});
