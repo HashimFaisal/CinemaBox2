@@ -27,6 +27,32 @@ function loadInternals(fetchImpl, logger, timers) {
   return sandbox.module.exports.__test;
 }
 
+test('CinemaBox stream labels show only technical metadata supplied by the player API', () => {
+  const api = loadInternals(() => Promise.resolve({ ok: true, json: async () => ({}) }));
+  const detailed = api.buildStream({
+    url: 'https://cdn.example/movie.mp4',
+    quality: '1080p',
+    audioLanguage: 'English',
+    subtitleLanguage: 'Arabic',
+    videoCodec: 'H.264',
+    audioCodec: 'AAC',
+    sizeBytes: 1610612736,
+    bitrate: 2500000
+  }, 'Sample Film');
+  assert.ok(detailed);
+  assert.equal(detailed.quality, '1080p');
+  assert.match(detailed.title, /Audio English/);
+  assert.match(detailed.title, /Subs Arabic/);
+  assert.match(detailed.title, /H\.264/);
+  assert.match(detailed.title, /AAC/);
+  assert.match(detailed.title, /1\.5 GB/);
+  assert.match(detailed.title, /2\.5 Mbps/);
+
+  const basic = api.buildStream({ url: 'https://cdn.example/basic.mp4', quality: '720p' }, 'Basic Film');
+  assert.equal(basic.title, 'CinemaBox (Basic Film)');
+  assert.equal(api.buildStream({ url: 'not-a-url', quality: '1080p' }, 'Bad Film'), null);
+});
+
 test("Internet Archive diagnostics use Nuvio's visible log channel and include raw search evidence", async () => {
   const diagnostics = [];
   const api = loadInternals(() => Promise.resolve({
