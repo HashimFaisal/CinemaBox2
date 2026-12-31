@@ -9,8 +9,8 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
 function normalize(input, mediaType, season, episode) {
   const sandbox = { Object, module: { exports: {} } };
-  vm.runInNewContext(source + '\nmodule.exports.__test = normalizeCatalogInput;', sandbox, { filename: 'index.js' });
-  return sandbox.module.exports.__test(input, mediaType, season, episode);
+  vm.runInNewContext(source + '\nmodule.exports.__test = { normalizeCatalogInput, normalizeMediaType };', sandbox, { filename: 'index.js' });
+  return sandbox.module.exports.__test.normalizeCatalogInput(input, mediaType, season, episode);
 }
 
 test('normalizes common IMDb/TMDB/TVDB aliases from catalog-level fields', () => {
@@ -98,4 +98,16 @@ test('normalizes TVDB and anime namespace IDs without corrupting their scheme', 
   assert.equal(tvdb.tvdbId, '121361');
   const kitsu = normalize({ id: 'kitsu:12345:8', type: 'series', name: 'Anime' });
   assert.equal(kitsu.id, 'kitsu:12345:8');
+});
+
+test('normalizes common catalog media-type aliases to CinemaBox movie/series types', () => {
+  const sandbox = { Object, module: { exports: {} } };
+  vm.runInNewContext(source + '\\nmodule.exports.__test = normalizeMediaType;', sandbox, { filename: 'index.js' });
+  const normalizeType = sandbox.module.exports.__test;
+  for (const alias of ['tv', 'show', 'series', 'tvshow', 'tv_show', 'anime', 'animated series']) {
+    assert.equal(normalizeType(alias), 'series', alias);
+  }
+  for (const alias of ['movie', 'film', 'feature film']) {
+    assert.equal(normalizeType(alias), 'movie', alias);
+  }
 });
