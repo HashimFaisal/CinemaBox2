@@ -2207,6 +2207,12 @@ function normalizeCatalogInput(input, mediaType, season, episode) {
     : { tmdbId: input, mediaType: mediaType, season: season, episode: episode };
   var args = Object.assign({}, source);
   var meta = source.meta && typeof source.meta === 'object' ? Object.assign({}, source.meta) : {};
+  // Some catalog adapters wrap the content type in their metadata object.
+  var declaredType = source.mediaType || source.media_type || source.type ||
+    source.contentType || source.content_type || meta.mediaType || meta.media_type || meta.type;
+  if (declaredType != null && String(declaredType).trim()) {
+    args.mediaType = normalizeMediaType(declaredType);
+  }
   var idGroups = [
     source.ids, source.externalIds, source.external_ids,
     meta.ids, meta.externalIds, meta.external_ids,
