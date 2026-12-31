@@ -2228,9 +2228,9 @@ function normalizeCatalogInput(input, mediaType, season, episode) {
     tvdb = tvdb || firstValue(group, ['tvdb', 'tvdbId', 'tvdb_id']);
   });
   var rawId = String(source.id || source.contentId || source.tmdbId || source.tmdb_id || '').trim();
-  if (!imdb && /^tt\\d{5,}$/i.test(rawId)) imdb = rawId;
-  if (!tmdb && /^(?:tmdb:)?\\d+$/i.test(rawId)) tmdb = rawId.replace(/^tmdb:/i, '');
-  if (!tvdb && /^tvdb:\\d+$/i.test(rawId)) tvdb = rawId;
+  if (!imdb && /^tt\d{5,}$/i.test(rawId)) imdb = rawId;
+  if (!tmdb && /^(?:tmdb:)?\d+$/i.test(rawId)) tmdb = rawId.replace(/^tmdb:/i, '');
+  if (!tvdb && /^tvdb:\d+$/i.test(rawId)) tvdb = rawId;
   if (imdb) { args.imdbId = args.imdbId || String(imdb).replace(/^imdb:/i, ''); args.imdb_id = args.imdb_id || args.imdbId; }
   if (tmdb) { args.tmdbId = args.tmdbId || String(tmdb).replace(/^tmdb:/i, ''); args.tmdb_id = args.tmdb_id || args.tmdbId; }
   if (tvdb) { args.tvdbId = args.tvdbId || String(tvdb).replace(/^tvdb:/i, ''); }
