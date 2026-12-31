@@ -1,8 +1,8 @@
 {
   "id": "cinemabox",
   "name": "CinemaBox",
-  "version": "2.10.0",
-  "description": "Cinema Box direct movie and TV episode streams. Works with every library: IMDb, TMDB, TVDB, Kitsu, MAL and AniList ids.",
+  "version": "2.10.1",
+  "description": "CinemaBox local scraper for Nuvio. Accepts Nuvio movie and TV TMDB-ID inputs; catalog addons can be used when Nuvio resolves their items to TMDB IDs.",
   "author": "Community",
   "logo": "https://cinema.albox.co/favicon.ico",
   "contentLanguage": [
