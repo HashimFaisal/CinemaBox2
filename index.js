@@ -2302,6 +2302,15 @@ function normalizeCatalogInput(input, mediaType, season, episode) {
   return args;
 }
 
+function normalizeMediaType(value) {
+  var raw = String(value || 'movie').trim().toLowerCase().replace(/[ -]+/g, '_');
+  if (raw === 'movie' || raw === 'film' || raw === 'feature_film') return 'movie';
+  if (raw === 'tv' || raw === 'show' || raw === 'series' ||
+      raw === 'tvshow' || raw === 'tv_show' || raw === 'anime' ||
+      raw === 'animated_series') return 'series';
+  return raw;
+}
+
 function getStreamsForNuvio(input, mediaType, season, episode) {
   var requestStart = Date.now();
   var deadline = requestStart + PROVIDER_BUDGET_MS;
@@ -2310,7 +2319,7 @@ function getStreamsForNuvio(input, mediaType, season, episode) {
 
     requestHeadersByDeadline[deadline] = configureRequestHeaders(args);
     var rawType = String(args.mediaType || args.media_type || args.type || 'movie').toLowerCase();
-    var oldType = (rawType === 'tv' || rawType === 'show') ? 'series' : rawType;
+    var oldType = normalizeMediaType(rawType);
     var rawId = String(args.tmdbId || args.contentId || args.id || '').trim().replace(/^imdb:/i, '');
     // Accept standard Nuvio/Stremio IDs (and CinemaBox Library cbx_ IDs) with
     // an embedded season:episode suffix.
