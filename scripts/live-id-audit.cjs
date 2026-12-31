@@ -69,7 +69,27 @@ async function runOne(item) {
           postInfoKeys: Object.keys(post).slice(0, 30),
           title: post.title || null,
           type: post.type || null,
-          episodeIdPresent: post.episode_id != null && post.episode_id !== ''
+          episodeIdPresent: post.episode_id != null && post.episode_id !== '',
+          sections: Array.isArray(detailBody && detailBody.sections) ? detailBody.sections.map(section => ({
+            title: section && (section.title || section.name) || null,
+            cardType: section && section.card_type || null,
+            itemCount: section && Array.isArray(section.data) ? section.data.length : 0,
+            items: section && Array.isArray(section.data) ? section.data.slice(0, 5).map(item => ({
+              id: item && (item.id || item.episode_id) || null,
+              title: item && (item.title || item.name) || null,
+              cardType: item && item.card_type || null,
+              type: item && item.type || null,
+              keys: item && typeof item === 'object' ? Object.keys(item).slice(0, 12) : []
+            })) : []
+          })) : []
+        };
+        const playerResponse = await fetch('https://pucinema.albox.co/api/v4/shows/episodes/player/' + encodeURIComponent(showId), { headers: { Accept: 'application/json' } });
+        const playerBody = playerResponse.ok ? await playerResponse.json() : null;
+        result.showIdPlayerProbe = {
+          status: playerResponse.status,
+          keys: playerBody && typeof playerBody === 'object' ? Object.keys(playerBody).slice(0, 20) : [],
+          videosCount: playerBody && Array.isArray(playerBody.videos) ? playerBody.videos.length : 0,
+          filePresent: !!(playerBody && playerBody.file)
         };
       } catch (detailError) {
         result.details = { status: 'ERROR', error: String(detailError && detailError.message || detailError).slice(0, 160) };
