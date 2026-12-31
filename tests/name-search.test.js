@@ -64,3 +64,47 @@ test('a search that answers 500 is tried again', async () => {
   const found = await t.resolveAllBySearch(['5'], 'movie', null, Date.now() + 60000);
   assert.deepEqual(Array.from(found), ['cbx_41828']);
 });
+
+
+test('CinemaBox title fallback starts two title searches in parallel and stops after an exact batch', async () => {
+  const pending = [];
+  const calls = [];
+  const t = load((input) => {
+    const url = String(input);
+    if (url.includes('api.themoviedb.org/3/movie/5?')) {
+      return Promise.resolve({
+        ok: true, status: 200,
+        json: async () => ({
+          title: 'The Good Doctor',
+          original_title: 'Good Doctor',
+          release_date: '2017-01-01',
+          alternative_titles: { titles: [] },
+          translations: { translations: [] }
+        })
+      });
+    }
+    if (url.includes('/search?')) {
+      calls.push(url);
+      return new Promise((resolve) => pending.push(resolve));
+    }
+    return Promise.resolve({ ok: false, status: 404, json: async () => ({}), text: async () => 'Not Found' });
+  });
+  const resultPromise = t.resolveAllBySearch(['5'], 'movie',
+    { name: 'Alpha Title', original_name: 'Beta Title', year: '2017' },
+    Date.now() + 60000);
+
+  for (let i = 0; i < 20 && calls.length < 2; i++) await Promise.resolve();
+  assert.equal(calls.length, 2, 'the first two CinemaBox searches start before either response settles');
+  const body = { results: [{ id: 41828, type: 'MOVIE', year: 2017, title: 'Alpha Title' }] };
+  pending[0]({
+    ok: true, status: 200, headers: { get: () => 'application/json' },
+    json: async () => body, text: async () => JSON.stringify(body)
+  });
+  pending[1]({
+    ok: true, status: 200, headers: { get: () => 'application/json' },
+    json: async () => ({ results: [] }), text: async () => JSON.stringify({ results: [] })
+  });
+  const found = await resultPromise;
+  assert.deepEqual(Array.from(found), ['cbx_41828']);
+  assert.equal(calls.length, 2, 'later title variants are not requested after an exact match');
+});
