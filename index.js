@@ -2243,9 +2243,9 @@ function normalizeCatalogInput(input, mediaType, season, episode) {
 
   // Accept common namespace spellings without assuming that every catalog
   // uses the same ID scheme.
-  var imdbMatch = /^(?:imdb:)?(tt\\d{5,})$/i.exec(rawId);
-  var tmdbMatch = /^(?:tmdb:)?(?:(?:movie|tv|series):)?(\\d+)$/i.exec(rawId);
-  var tvdbMatch = /^tvdb:(\\d+)$/i.exec(rawId);
+  var imdbMatch = /^(?:imdb:)?(tt\d{5,})$/i.exec(rawId);
+  var tmdbMatch = /^(?:tmdb:)?(?:(?:movie|tv|series):)?(\d+)$/i.exec(rawId);
+  var tvdbMatch = /^tvdb:(\d+)$/i.exec(rawId);
   if (!imdb && imdbMatch) imdb = imdbMatch[1];
   if (!tmdb && tmdbMatch) tmdb = tmdbMatch[1];
   if (!tvdb && tvdbMatch) tvdb = tvdbMatch[1];
