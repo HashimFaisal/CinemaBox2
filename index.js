@@ -1573,10 +1573,44 @@ function findEpisodeFromLegacyDetails(details, showId, seasonNumber, episodeNumb
     return null;
   });
 }
+function streamInfoLabel(video) {
+  if (!video || typeof video !== 'object') return '';
+  function firstText(keys) {
+    for (var i = 0; i < keys.length; i++) {
+      var value = video[keys[i]];
+      if (typeof value === 'string' && value.trim()) return value.trim().slice(0, 32);
+    }
+    return '';
+  }
+  var parts = [];
+  var audio = firstText(['audioLanguage', 'audio_language', 'audioLang', 'audio_lang']);
+  var subtitles = firstText(['subtitleLanguage', 'subtitle_language', 'subtitlesLanguage', 'subtitles_language']);
+  var videoCodec = firstText(['videoCodec', 'video_codec', 'codec']);
+  var audioCodec = firstText(['audioCodec', 'audio_codec']);
+  if (audio) parts.push('Audio ' + audio);
+  if (subtitles) parts.push('Subs ' + subtitles);
+  if (videoCodec) parts.push(videoCodec);
+  if (audioCodec) parts.push(audioCodec);
+  var size = Number(video.sizeBytes || video.size_bytes || video.fileSizeBytes);
+  if (Number.isFinite(size) && size > 0) {
+    var units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    var amount = size;
+    var unit = 0;
+    while (amount >= 1024 && unit < units.length - 1) { amount /= 1024; unit++; }
+    parts.push((unit === 0 ? String(Math.round(amount)) : amount.toFixed(1)) + ' ' + units[unit]);
+  }
+  var bitrate = Number(video.bitrate || video.bit_rate);
+  if (Number.isFinite(bitrate) && bitrate > 0) {
+    parts.push((bitrate >= 1000000 ? (bitrate / 1000000).toFixed(1) + ' Mbps' :
+      (bitrate >= 1000 ? Math.round(bitrate / 1000) + ' kbps' : bitrate + ' bps')));
+  }
+  return parts.length ? ' [' + parts.join(' · ') + ']' : '';
+}
+
 function buildStream(video, displayTitle) {
   if (!video || !validateStreamUrl(video.url)) return null;
   var quality = videoQuality(video);
-  var streamLabel = 'CinemaBox (' + displayTitle + ')';
+  var streamLabel = 'CinemaBox (' + displayTitle + ')' + streamInfoLabel(video);
   var output = {
     name: streamLabel,
     title: streamLabel,
