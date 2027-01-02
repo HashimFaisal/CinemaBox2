@@ -1,6 +1,6 @@
 # CinemaBox catalog snapshot
 
-Generated: 2027-01-01T11:11:07.991Z
+Generated: 2027-01-02T10:28:00.356Z
 
 This folder contains read-only JSON snapshots fetched directly from the public CinemaBox API.
 Movie and series details are intentionally fetched directly by the app; this snapshot stores catalog rows only.

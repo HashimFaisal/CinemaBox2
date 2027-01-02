@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "source": "CinemaBox API",
-  "generatedAt": "2027-01-01T11:11:07.991Z",
+  "generatedAt": "2027-01-02T10:28:00.356Z",
   "pageSize": 100,
   "sectionCount": 14,
   "sections": [
@@ -324,7 +324,7 @@
       "title": "مسلسلات يجب مشاهدتها",
       "sectionType": "circlePoster",
       "linker": null,
-      "itemCount": 12,
+      "itemCount": 11,
       "pageCount": 1,
       "paginated": false,
       "pagePathTemplate": "sections/101/page-{page}.json",
@@ -340,7 +340,7 @@
         "type": "CATEGORY_SHOWS",
         "id": 8
       },
-      "itemCount": 2816,
+      "itemCount": 2818,
       "pageCount": 29,
       "paginated": true,
       "pagePathTemplate": "sections/106/page-{page}.json",
@@ -397,7 +397,7 @@
         "type": "SUBCATEGORIES",
         "id": 9
       },
-      "itemCount": 1833,
+      "itemCount": 1834,
       "pageCount": 19,
       "paginated": true,
       "pagePathTemplate": "sections/107/page-{page}.json",
